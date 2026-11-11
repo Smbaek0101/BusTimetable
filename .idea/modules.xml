@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/Bustimetable.iml" filepath="$PROJECT_DIR$/Bustimetable.iml" />
+      <module fileurl="file://$PROJECT_DIR$/BusTimetable.iml" filepath="$PROJECT_DIR$/BusTimetable.iml" />
     </modules>
   </component>
 </project>
