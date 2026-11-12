@@ -1,3 +1,20 @@
 <resources>
     <string name="app_name">SunmoonBusTimeTable</string>
+
+    <!-- 공통-->
+    <string name="common_refresh">새로고침 ↻</string>
+    <string name="tab_home">홈</string>
+    <string name="tab_notice">공지</string>
+    <string name="tab_suggestion">건의</string>
+    <string name="tab_chatbot">챗봇</string>
+
+    <!-- 홈-->
+    <string name="home_title">선문대 셔틀</string>
+    <string name="home_next_bus">다음 버스 </string>
+    <string name="home_remaining_seats">남은 좌석</string>
+    <string name="home_timetable">오늘 시간표</string>
+    <string name="home_seat_progress_description">잔여 좌석 비율</string>
+
+    <!-- 기사 로그인-->
+    <string name="driver_login_link">기사 로그인</string>
 </resources>
