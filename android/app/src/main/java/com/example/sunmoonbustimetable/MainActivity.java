@@ -14,10 +14,12 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        tabEvent = new TabEvent();
+
         super.onCreate(savedInstanceState);
         WindowCompat.enableEdgeToEdge(getWindow());
         setContentView(R.layout.activity_main);
-        setupTabEvents();
+        tabEvent.setupTabEvents(findViewById(R.id.main));
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
@@ -25,9 +27,4 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void setupTabEvents() {
-        tabEvent = new TabEvent(findViewById(R.id.main));
-        tabEvent.setupTabEvents();
-        tabEvent.changeTabColor(Tab.HOME);
-    }
 }

@@ -47,7 +47,7 @@
                     android:fontFamily="sans-serif"
                     android:id="@+id/bus_home_driver_login"
                     android:layout_gravity="top|end"
-                    android:layout_marginTop="28dp"
+                    android:layout_marginTop="17dp"
                     android:layout_marginEnd="20dp"
                     android:paddingHorizontal="12dp"
                     android:paddingVertical="9dp"
