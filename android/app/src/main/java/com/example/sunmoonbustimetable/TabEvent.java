@@ -14,6 +14,7 @@ public class TabEvent {
     private ImageView[] tabIcons;
     private View[] tabIndicators;
     private FrameLayout screenContainer;
+    private NoticeEvent noticeEvent;
 
     public void setupTabEvents(View root) {
 
@@ -43,7 +44,7 @@ public class TabEvent {
         suggestionTab.setOnClickListener(this::onTabClick);
         chatbotTab.setOnClickListener(this::onTabClick);
 
-        changeTabColor(Tab.HOME);
+        changeTabColor(currentTab);
     }
 
     private void onTabClick(View view) {
@@ -86,27 +87,35 @@ public class TabEvent {
     }
 
     private boolean changeScreen(Tab tab){
-        int layoutId;
+        View screen;
 
         switch (tab) {
             case HOME:
-                layoutId = R.layout.home;
+                screen = createScreen(R.layout.home);
                 break;
-            case NOTICE:
-                layoutId = R.layout.notice;
-                break;
-            case SUGGESTION:
-                layoutId = R.layout.suggestion;
-                break;
-            default:
-                return false; // 아직 화면이 없는 탭
-        }
 
-        View screen = LayoutInflater.from(screenContainer.getContext())
-                .inflate(layoutId, screenContainer, false);
+            case NOTICE:
+                screen = createScreen(R.layout.notice);
+
+                noticeEvent = new NoticeEvent();
+                noticeEvent.setupNotice(screen);
+                break;
+
+            case SUGGESTION:
+                screen = createScreen(R.layout.suggestion);
+                break;
+
+            default:
+                return false;
+        }
 
         screenContainer.removeAllViews();
         screenContainer.addView(screen);
         return true;
+    }
+
+    private View createScreen(int layoutId) {
+        return LayoutInflater.from(screenContainer.getContext())
+                .inflate(layoutId, screenContainer, false);
     }
 }

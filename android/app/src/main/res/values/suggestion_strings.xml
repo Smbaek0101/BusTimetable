@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="suggestion_title">건의사항</string>
-    <string name="suggestion_content_label">건의사항 남기기</string>
-    <string name="suggestion_content_hint">불편한 점이나 바라는 점을 적어 주세요</string>
-    <string name="suggestion_submit">건의 보내기</string>
-</resources>
