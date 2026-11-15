@@ -1,3 +1,38 @@
 <resources>
     <string name="app_name">SunmoonBusTimeTable</string>
+
+    <!-- 공통-->
+    <string name="common_refresh">새로고침 ↻</string>
+    <string name="tab_home">홈</string>
+    <string name="tab_notice">공지</string>
+    <string name="tab_suggestion">건의</string>
+    <string name="tab_chatbot">챗봇</string>
+
+    <!-- 홈-->
+    <string name="home_title">선문대 셔틀</string>
+    <string name="home_next_bus">다음 버스 </string>
+    <string name="home_remaining_seats">남은 좌석</string>
+    <string name="home_timetable">오늘 시간표</string>
+    <string name="home_seat_progress_description">잔여 좌석 비율</string>
+
+    <!-- 공지&분실물 -->
+    <string name="notice_title">공지사항·분실물</string>
+
+    <!-- 기사 로그인-->
+    <string name="driver_login_link">기사 로그인</string>
+
+    <!-- 건의 사항-->
+    <string name="suggestion_title">건의사항</string>
+    <string name="suggestion_content_label">건의사항 남기기</string>
+    <string name="suggestion_content_hint">불편한 점이나 바라는 점을 적어 주세요</string>
+    <string name="suggestion_submit">건의 보내기</string>
+    <string name="notice_category_lost_found">분실물</string>
+
+    <!-- 기사 로그인 입력 화면 -->
+    <string name="login_id_label">아이디</string>
+    <string name="login_id_hint">기사 아이디</string>
+    <string name="login_password_label">비밀번호</string>
+    <string name="login_password_hint">비밀번호</string>
+    <string name="login_submit">로그인</string>
+    <string name="login_subtitle">SUN MOON UNIVERSITY</string>
 </resources>
