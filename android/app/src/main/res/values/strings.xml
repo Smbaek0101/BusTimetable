@@ -27,4 +27,12 @@
     <string name="suggestion_content_hint">불편한 점이나 바라는 점을 적어 주세요</string>
     <string name="suggestion_submit">건의 보내기</string>
     <string name="notice_category_lost_found">분실물</string>
+
+    <!-- 기사 로그인 입력 화면 -->
+    <string name="login_id_label">아이디</string>
+    <string name="login_id_hint">기사 아이디</string>
+    <string name="login_password_label">비밀번호</string>
+    <string name="login_password_hint">비밀번호</string>
+    <string name="login_submit">로그인</string>
+    <string name="login_subtitle">SUN MOON UNIVERSITY</string>
 </resources>

@@ -53,7 +53,8 @@
                     android:paddingVertical="9dp"
                     android:background="@drawable/bus_home_login"
                     android:gravity="center"
-                    android:minHeight="48dp" />
+                    android:minHeight="48dp"
+                    android:onClick="openDriverLogin" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
