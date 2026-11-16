@@ -2,4 +2,7 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <!-- 언더바 아이콘 색상 -->
+    <color name="tab_selected">#123E85</color>
+    <color name="tab_unselected">#758199</color>
 </resources>
