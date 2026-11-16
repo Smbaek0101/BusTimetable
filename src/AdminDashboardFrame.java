@@ -1,6 +1,7 @@
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
+import java.sql.SQLException;
 
 public class AdminDashboardFrame extends JFrame {
 
@@ -14,6 +15,9 @@ public class AdminDashboardFrame extends JFrame {
     private String selectedDayType = "주중";       // 주중, 주말
     private String selectedDirection = "등교";     // 등교, 하교
     private String selectedRoute = "천안역";       // 천안역, 천안아산역, 천안터미널, 온양온천
+
+    // 셔틀 DB 사용 및 관리
+    private final ShuttleAdminService adminService = new ShuttleAdminService();
 
     public AdminDashboardFrame() {
         setTitle("(가제) 관리자 모드 - 버스 관리 시스템");
@@ -229,20 +233,31 @@ public class AdminDashboardFrame extends JFrame {
         });
 
         btnDeleteRow.addActionListener(e -> {
-            int selectedRow = scheduleTable.getSelectedRow();
-            if (selectedRow != -1) {
-                scheduleTableModel.removeRow(selectedRow);
-            } else {
-                JOptionPane.showMessageDialog(this, "삭제할 시간표 행을 먼저 선택하세요.");
+            int row = scheduleTable.getSelectedRow();
+            if (row != -1) {
+                int dispatchId = Integer.parseInt(scheduleTableModel.getValueAt(row, 0).toString());
+                try {
+                    adminService.deleteScheduleRow(dispatchId);
+                } catch (SQLException ex) {
+                    throw new RuntimeException(ex);
+                }
+                refreshScheduleTable();
             }
         });
 
         btnSaveDB.addActionListener(e -> {
-            if (scheduleTable.isEditing()) {
-                scheduleTable.getCellEditor().stopCellEditing();
+            try {
+                // 현재 셀을 입력 중인 상태(커서 깜빡임)라면 입력 확정 처리
+                if (scheduleTable.isEditing()) {
+                    scheduleTable.getCellEditor().stopCellEditing();
+                }
+                // 테이블 전체 내용을 파싱해 DB에 UPDATE
+                adminService.saveScheduleFromTable(scheduleTableModel);
+                JOptionPane.showMessageDialog(this, "DB에 성공적으로 저장되었습니다.");
+                refreshScheduleTable(); // 저장된 최신 상태로 화면 갱신
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "저장 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
             }
-            JOptionPane.showMessageDialog(this,
-                    "[" + selectedDayType + " / " + selectedDirection + " / " + selectedRoute + "] 시간표가 저장되었습니다.");
         });
 
         return panel;
@@ -272,80 +287,13 @@ public class AdminDashboardFrame extends JFrame {
     }
 
     private void refreshScheduleTable() {
-        scheduleTableModel.setRowCount(0);
-        String routePath = "";
-        String defaultDay = selectedDayType.equals("주중") ? "월" : "토";
-
-        if (selectedRoute.equals("천안역")) {
-            if (selectedDirection.equals("등교")) {
-                routePath = "천안역 → 하이렉스파 → 용암마을 → 아산캠퍼스";
-                scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "요일", "회차", "천안역 출발", "하이렉스파", "용암마을", "아산캠퍼스 도착", "담당 기사", "비고"
-                });
-                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "08:00", "08:12", "08:20", "08:35", "김기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "09:00", "09:12", "09:20", "09:35", "이기사", selectedDayType});
-            } else {
-                routePath = "아산캠퍼스 → 월봉동 1단지 → 쌍용동하이마트 → 천안역";
-                scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "요일", "회차", "아산캠퍼스 출발", "월봉동 1단지", "쌍용동하이마트", "천안역 도착", "담당 기사", "비고"
-                });
-                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "16:10", "16:25", "16:33", "16:50", "김기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "18:10", "18:25", "18:33", "18:50", "이기사", selectedDayType});
-            }
+        try {
+            // DB에서 실제 시간표를 불러와 테이블에 채움
+            adminService.loadScheduleToTable(scheduleTableModel, selectedDayType, selectedRoute);
+            lblCurrentFilter.setText("[" + selectedDayType + " / " + selectedRoute + "] 운행 시간표 (DB 연동됨)");
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "시간표 로드 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
         }
-        else if (selectedRoute.equals("천안아산역")) {
-            if (selectedDirection.equals("등교")) {
-                routePath = "천안아산역 → 아산캠퍼스 (직통)";
-                scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "요일", "회차", "천안아산역 출발", "아산캠퍼스 도착", "담당 기사", "비고"
-                });
-                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "08:15", "08:35", "박기사", selectedDayType + " 직통"});
-                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "09:15", "09:35", "박기사", selectedDayType + " 직통"});
-            } else {
-                routePath = "아산캠퍼스 → 탕정역 → 시티 프라디움 → 천안아산역";
-                scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "요일", "회차", "아산캠퍼스 출발", "탕정역", "시티 프라디움", "천안아산역 도착", "담당 기사", "비고"
-                });
-                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "16:20", "16:30", "16:35", "16:45", "박기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "18:20", "18:30", "18:35", "18:45", "박기사", selectedDayType});
-            }
-        }
-        else if (selectedRoute.equals("천안터미널")) {
-            if (selectedDirection.equals("등교")) {
-                routePath = "천안터미널 → 두정동 → 서울대정병원 → 갤러리아 → 아산캠퍼스";
-                scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "요일", "회차", "천안터미널 출발", "두정동", "서울대정병원", "갤러리아", "아산캠퍼스 도착", "담당 기사", "비고"
-                });
-                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "07:50", "08:00", "08:08", "08:15", "08:35", "최기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "08:50", "09:00", "09:08", "09:15", "09:35", "최기사", selectedDayType});
-            } else {
-                routePath = "아산캠퍼스 → 불당상업지구 → 한양병원 → 천안터미널";
-                scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "요일", "회차", "아산캠퍼스 출발", "불당상업지구", "한양병원", "천안터미널 도착", "담당 기사", "비고"
-                });
-                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "16:00", "16:18", "16:28", "16:45", "최기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "18:00", "18:18", "18:28", "18:45", "최기사", selectedDayType});
-            }
-        }
-        else if (selectedRoute.equals("온양온천")) {
-            if (selectedDirection.equals("등교")) {
-                routePath = "주은아파트 → 온양온천역 → 아산터미널 → 권곡초 → 아산캠퍼스";
-                scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "요일", "회차", "주은아파트", "온양온천역", "아산터미널", "권곡초", "아산캠퍼스 도착", "담당 기사", "비고"
-                });
-                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "08:10", "08:18", "08:23", "08:28", "08:40", "정기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "09:10", "09:18", "09:23", "09:28", "09:40", "정기사", selectedDayType});
-            } else {
-                routePath = "아산캠퍼스 → 주은아파트 → 온양온천역 → 아산터미널 → 권곡초 → 아산캠퍼스";
-                scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "요일", "회차", "아산캠퍼스 출발", "주은아파트", "온양온천역", "아산터미널", "권곡초", "아산캠퍼스 도착", "담당 기사", "비고"
-                });
-                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "16:10", "16:20", "16:28", "16:33", "16:38", "16:50", "정기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "18:10", "18:20", "18:28", "18:33", "18:38", "18:50", "정기사", selectedDayType});
-            }
-        }
-
-        lblCurrentFilter.setText("[" + selectedDayType + " / " + selectedDirection + "] " + routePath);
     }
 
     // =========================================================================
@@ -359,15 +307,19 @@ public class AdminDashboardFrame extends JFrame {
         driverPanel.setBorder(BorderFactory.createTitledBorder("1. 버스기사 관리 (추가 / 제거)"));
 
         String[] driverCols = {"기사 ID", "이름", "연락처"};
-        Object[][] driverData = {
-                {"drv01", "김철수", "010-1234-5678"},
-                {"drv02", "이영호", "010-2345-6789"},
-                {"drv03", "박민수", "010-3456-7890"}
-        };
-        DefaultTableModel driverModel = new DefaultTableModel(driverData, driverCols);
+        DefaultTableModel driverModel = new DefaultTableModel(driverCols, 0); // 컬럼명과 초기 행 개수(0) 지정
         JTable driverTable = new JTable(driverModel);
         driverTable.setRowHeight(30);
         driverPanel.add(new JScrollPane(driverTable), BorderLayout.CENTER);
+
+// DB에서 기사 목록 불러오기
+        try {
+            adminService.loadDriversToTable(driverModel);
+        } catch (Exception ex) {
+            ex.printStackTrace();
+            JOptionPane.showMessageDialog(this, "기사 목록 로드 실패: " + ex.getMessage());
+        }
+
 
         JPanel driverBottom = new JPanel(new GridLayout(2, 1, 0, 2));
 
@@ -393,19 +345,34 @@ public class AdminDashboardFrame extends JFrame {
         driverPanel.add(driverBottom, BorderLayout.SOUTH);
 
         btnAddDriver.addActionListener(e -> {
-            if (!txtDriverId.getText().isEmpty() && !txtDriverName.getText().isEmpty()) {
-                driverModel.addRow(new Object[]{txtDriverId.getText(), txtDriverName.getText(), txtDriverPhone.getText()});
+            try {
+                adminService.registerDriver(
+                        txtDriverId.getText(),
+                        txtDriverName.getText(),
+                        txtDriverPhone.getText()
+                );
+                adminService.loadDriversToTable(driverModel); // DB에서 다시 불러와 목록 갱신
                 txtDriverId.setText("");
                 txtDriverName.setText("");
                 txtDriverPhone.setText("");
-            } else {
-                JOptionPane.showMessageDialog(this, "기사 ID와 이름을 입력하세요.");
+                JOptionPane.showMessageDialog(this, "기사가 등록되었습니다.");
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "기사 등록 실패: " + ex.getMessage());
             }
         });
         btnDelDriver.addActionListener(e -> {
             int row = driverTable.getSelectedRow();
-            if (row != -1) driverModel.removeRow(row);
-            else JOptionPane.showMessageDialog(this, "제거할 기사를 선택하세요.");
+            if (row == -1) {
+                JOptionPane.showMessageDialog(this, "삭제할 기사를 선택하세요.");
+                return;
+            }
+            try {
+                String driverId = driverModel.getValueAt(row, 0).toString();
+                adminService.removeDriver(driverId); // DB에서 삭제
+                adminService.loadDriversToTable(driverModel); // 목록 갱신
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "기사 삭제 실패: " + ex.getMessage());
+            }
         });
 
         // --- [우측] 버스 및 노선 정보 관리 패널 ---
@@ -529,12 +496,6 @@ public class AdminDashboardFrame extends JFrame {
         title.setBorder(BorderFactory.createEmptyBorder(0, 0, 10, 0));
         panel.add(title, BorderLayout.NORTH);
         return panel;
-    }
-
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> {
-            new AdminDashboardFrame().setVisible(true);
-        });
     }
 }
 //hmm
