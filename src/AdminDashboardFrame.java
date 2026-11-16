@@ -13,11 +13,11 @@ public class AdminDashboardFrame extends JFrame {
     // 선택된 필터 상태
     private String selectedDayType = "주중";       // 주중, 주말
     private String selectedDirection = "등교";     // 등교, 하교
-    private String selectedRoute = "천안역";       // 천안역, 천안아산역, 천안터미널
+    private String selectedRoute = "천안역";       // 천안역, 천안아산역, 천안터미널, 온양온천
 
     public AdminDashboardFrame() {
         setTitle("(가제) 관리자 모드 - 버스 관리 시스템");
-        setSize(1200, 720);
+        setSize(1250, 720);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
         setLayout(new BorderLayout());
@@ -32,7 +32,7 @@ public class AdminDashboardFrame extends JFrame {
         topHeader.add(headerTitle);
         add(topHeader, BorderLayout.NORTH);
 
-        // 2. 좌측 메뉴 사이드바 (LNAV) - 4개 핵심 메뉴로 정돈
+        // 2. 좌측 메뉴 사이드바 (LNAV) - 4개 핵심 메뉴
         JPanel sidebar = new JPanel();
         sidebar.setLayout(new GridLayout(6, 1, 0, 8));
         sidebar.setPreferredSize(new Dimension(210, 0));
@@ -80,7 +80,7 @@ public class AdminDashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // [화면 1] 시간표 관리 패널 (등교/하교 및 노선별 경유지 동적 반영)
+    // [화면 1] 시간표 관리 패널 (요일 컬럼 포함 + 4개 노선 경유지 동적 반영)
     // =========================================================================
     private JPanel createDbSchedulePanel() {
         JPanel panel = new JPanel(new BorderLayout(10, 10));
@@ -123,6 +123,7 @@ public class AdminDashboardFrame extends JFrame {
         JButton btnRouteCheonan = createFilterBtn("🚌 천안역", true);
         JButton btnRouteAsan = createFilterBtn("🚌 천안아산역", false);
         JButton btnRouteTerminal = createFilterBtn("🚌 천안터미널", false);
+        JButton btnRouteOnesen = createFilterBtn("🚌 온양온천", false);
 
         filterButtonsPanel.add(btnWeekday);
         filterButtonsPanel.add(btnWeekend);
@@ -133,6 +134,7 @@ public class AdminDashboardFrame extends JFrame {
         filterButtonsPanel.add(btnRouteCheonan);
         filterButtonsPanel.add(btnRouteAsan);
         filterButtonsPanel.add(btnRouteTerminal);
+        filterButtonsPanel.add(btnRouteOnesen);
 
         JPanel actionButtonsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
         JButton btnAddRow = new JButton("⊕ 추가");
@@ -189,7 +191,8 @@ public class AdminDashboardFrame extends JFrame {
             refreshScheduleTable();
         });
 
-        JButton[] routeBtns = {btnRouteCheonan, btnRouteAsan, btnRouteTerminal};
+        // 4개 노선 버튼 모두 포함
+        JButton[] routeBtns = {btnRouteCheonan, btnRouteAsan, btnRouteTerminal, btnRouteOnesen};
         btnRouteCheonan.addActionListener(e -> {
             selectedRoute = "천안역";
             updateFilterStyle(routeBtns, btnRouteCheonan);
@@ -205,12 +208,19 @@ public class AdminDashboardFrame extends JFrame {
             updateFilterStyle(routeBtns, btnRouteTerminal);
             refreshScheduleTable();
         });
+        btnRouteOnesen.addActionListener(e -> {
+            selectedRoute = "온양온천";
+            updateFilterStyle(routeBtns, btnRouteOnesen);
+            refreshScheduleTable();
+        });
 
+        // [⊕ 추가] 버튼: 요일 컬럼 포함 구조에 맞춰 행 추가
         btnAddRow.addActionListener(e -> {
             int colCount = scheduleTableModel.getColumnCount();
             Object[] newRow = new Object[colCount];
-            newRow[0] = (scheduleTableModel.getRowCount() + 1) + "회";
-            for (int i = 1; i < colCount - 2; i++) {
+            newRow[0] = selectedDayType.equals("주중") ? "월" : "토"; // 요일 기본값
+            newRow[1] = (scheduleTableModel.getRowCount() + 1) + "회";
+            for (int i = 2; i < colCount - 2; i++) {
                 newRow[i] = "00:00";
             }
             newRow[colCount - 2] = "미배정";
@@ -264,56 +274,74 @@ public class AdminDashboardFrame extends JFrame {
     private void refreshScheduleTable() {
         scheduleTableModel.setRowCount(0);
         String routePath = "";
+        String defaultDay = selectedDayType.equals("주중") ? "월" : "토";
 
         if (selectedRoute.equals("천안역")) {
             if (selectedDirection.equals("등교")) {
                 routePath = "천안역 → 하이렉스파 → 용암마을 → 아산캠퍼스";
                 scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "회차", "천안역 출발", "하이렉스파", "용암마을", "아산캠퍼스 도착", "담당 기사", "비고"
+                        "요일", "회차", "천안역 출발", "하이렉스파", "용암마을", "아산캠퍼스 도착", "담당 기사", "비고"
                 });
-                scheduleTableModel.addRow(new Object[]{"1회", "08:00", "08:12", "08:20", "08:35", "김기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{"2회", "09:00", "09:12", "09:20", "09:35", "이기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "08:00", "08:12", "08:20", "08:35", "김기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "09:00", "09:12", "09:20", "09:35", "이기사", selectedDayType});
             } else {
                 routePath = "아산캠퍼스 → 월봉동 1단지 → 쌍용동하이마트 → 천안역";
                 scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "회차", "아산캠퍼스 출발", "월봉동 1단지", "쌍용동하이마트", "천안역 도착", "담당 기사", "비고"
+                        "요일", "회차", "아산캠퍼스 출발", "월봉동 1단지", "쌍용동하이마트", "천안역 도착", "담당 기사", "비고"
                 });
-                scheduleTableModel.addRow(new Object[]{"1회", "16:10", "16:25", "16:33", "16:50", "김기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{"2회", "18:10", "18:25", "18:33", "18:50", "이기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "16:10", "16:25", "16:33", "16:50", "김기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "18:10", "18:25", "18:33", "18:50", "이기사", selectedDayType});
             }
         }
         else if (selectedRoute.equals("천안아산역")) {
             if (selectedDirection.equals("등교")) {
                 routePath = "천안아산역 → 아산캠퍼스 (직통)";
                 scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "회차", "천안아산역 출발", "아산캠퍼스 도착", "담당 기사", "비고"
+                        "요일", "회차", "천안아산역 출발", "아산캠퍼스 도착", "담당 기사", "비고"
                 });
-                scheduleTableModel.addRow(new Object[]{"1회", "08:15", "08:35", "박기사", selectedDayType + " 직통"});
-                scheduleTableModel.addRow(new Object[]{"2회", "09:15", "09:35", "박기사", selectedDayType + " 직통"});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "08:15", "08:35", "박기사", selectedDayType + " 직통"});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "09:15", "09:35", "박기사", selectedDayType + " 직통"});
             } else {
                 routePath = "아산캠퍼스 → 탕정역 → 시티 프라디움 → 천안아산역";
                 scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "회차", "아산캠퍼스 출발", "탕정역", "시티 프라디움", "천안아산역 도착", "담당 기사", "비고"
+                        "요일", "회차", "아산캠퍼스 출발", "탕정역", "시티 프라디움", "천안아산역 도착", "담당 기사", "비고"
                 });
-                scheduleTableModel.addRow(new Object[]{"1회", "16:20", "16:30", "16:35", "16:45", "박기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{"2회", "18:20", "18:30", "18:35", "18:45", "박기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "16:20", "16:30", "16:35", "16:45", "박기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "18:20", "18:30", "18:35", "18:45", "박기사", selectedDayType});
             }
         }
         else if (selectedRoute.equals("천안터미널")) {
             if (selectedDirection.equals("등교")) {
                 routePath = "천안터미널 → 두정동 → 서울대정병원 → 갤러리아 → 아산캠퍼스";
                 scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "회차", "천안터미널 출발", "두정동", "서울대정병원", "갤러리아", "아산캠퍼스 도착", "담당 기사", "비고"
+                        "요일", "회차", "천안터미널 출발", "두정동", "서울대정병원", "갤러리아", "아산캠퍼스 도착", "담당 기사", "비고"
                 });
-                scheduleTableModel.addRow(new Object[]{"1회", "07:50", "08:00", "08:08", "08:15", "08:35", "최기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{"2회", "08:50", "09:00", "09:08", "09:15", "09:35", "최기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "07:50", "08:00", "08:08", "08:15", "08:35", "최기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "08:50", "09:00", "09:08", "09:15", "09:35", "최기사", selectedDayType});
             } else {
                 routePath = "아산캠퍼스 → 불당상업지구 → 한양병원 → 천안터미널";
                 scheduleTableModel.setColumnIdentifiers(new String[]{
-                        "회차", "아산캠퍼스 출발", "불당상업지구", "한양병원", "천안터미널 도착", "담당 기사", "비고"
+                        "요일", "회차", "아산캠퍼스 출발", "불당상업지구", "한양병원", "천안터미널 도착", "담당 기사", "비고"
                 });
-                scheduleTableModel.addRow(new Object[]{"1회", "16:00", "16:18", "16:28", "16:45", "최기사", selectedDayType});
-                scheduleTableModel.addRow(new Object[]{"2회", "18:00", "18:18", "18:28", "18:45", "최기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "16:00", "16:18", "16:28", "16:45", "최기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "18:00", "18:18", "18:28", "18:45", "최기사", selectedDayType});
+            }
+        }
+        else if (selectedRoute.equals("온양온천")) {
+            if (selectedDirection.equals("등교")) {
+                routePath = "주은아파트 → 온양온천역 → 아산터미널 → 권곡초 → 아산캠퍼스";
+                scheduleTableModel.setColumnIdentifiers(new String[]{
+                        "요일", "회차", "주은아파트", "온양온천역", "아산터미널", "권곡초", "아산캠퍼스 도착", "담당 기사", "비고"
+                });
+                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "08:10", "08:18", "08:23", "08:28", "08:40", "정기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "09:10", "09:18", "09:23", "09:28", "09:40", "정기사", selectedDayType});
+            } else {
+                routePath = "아산캠퍼스 → 주은아파트 → 온양온천역 → 아산터미널 → 권곡초 → 아산캠퍼스";
+                scheduleTableModel.setColumnIdentifiers(new String[]{
+                        "요일", "회차", "아산캠퍼스 출발", "주은아파트", "온양온천역", "아산터미널", "권곡초", "아산캠퍼스 도착", "담당 기사", "비고"
+                });
+                scheduleTableModel.addRow(new Object[]{defaultDay, "1회", "16:10", "16:20", "16:28", "16:33", "16:38", "16:50", "정기사", selectedDayType});
+                scheduleTableModel.addRow(new Object[]{defaultDay, "2회", "18:10", "18:20", "18:28", "18:33", "18:38", "18:50", "정기사", selectedDayType});
             }
         }
 
@@ -321,7 +349,7 @@ public class AdminDashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // [화면 2] 버스기사 관리 & 버스/노선 정보 관리 통합 탭
+    // [화면 2] 버스기사 관리 & 버스/노선 정보 관리 통합 탭 (상태 제거 & 2줄 배치)
     // =========================================================================
     private JPanel createBusAndDriverPanel() {
         JPanel panel = createBasePanel("■ 버스기사 및 버스/노선 통합 관리");
@@ -330,38 +358,43 @@ public class AdminDashboardFrame extends JFrame {
         JPanel driverPanel = new JPanel(new BorderLayout(5, 8));
         driverPanel.setBorder(BorderFactory.createTitledBorder("1. 버스기사 관리 (추가 / 제거)"));
 
-        String[] driverCols = {"기사 ID", "이름", "연락처", "상태"};
+        String[] driverCols = {"기사 ID", "이름", "연락처"};
         Object[][] driverData = {
-                {"drv01", "김철수", "010-1234-5678", "근무중"},
-                {"drv02", "이영호", "010-2345-6789", "근무중"},
-                {"drv03", "박민수", "010-3456-7890", "휴무"}
+                {"drv01", "김철수", "010-1234-5678"},
+                {"drv02", "이영호", "010-2345-6789"},
+                {"drv03", "박민수", "010-3456-7890"}
         };
         DefaultTableModel driverModel = new DefaultTableModel(driverData, driverCols);
         JTable driverTable = new JTable(driverModel);
         driverTable.setRowHeight(30);
         driverPanel.add(new JScrollPane(driverTable), BorderLayout.CENTER);
 
-        JPanel driverForm = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
+        JPanel driverBottom = new JPanel(new GridLayout(2, 1, 0, 2));
+
+        JPanel driverInputRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 2));
         JTextField txtDriverId = new JTextField(6);
         JTextField txtDriverName = new JTextField(6);
         JTextField txtDriverPhone = new JTextField(9);
+        driverInputRow.add(new JLabel("ID:"));
+        driverInputRow.add(txtDriverId);
+        driverInputRow.add(new JLabel("이름:"));
+        driverInputRow.add(txtDriverName);
+        driverInputRow.add(new JLabel("연락처:"));
+        driverInputRow.add(txtDriverPhone);
+
+        JPanel driverBtnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 2));
         JButton btnAddDriver = new JButton("기사 추가");
         JButton btnDelDriver = new JButton("선택 제거");
+        driverBtnRow.add(btnAddDriver);
+        driverBtnRow.add(btnDelDriver);
 
-        driverForm.add(new JLabel("ID:"));
-        driverForm.add(txtDriverId);
-        driverForm.add(new JLabel("이름:"));
-        driverForm.add(txtDriverName);
-        driverForm.add(new JLabel("연락처:"));
-        driverForm.add(txtDriverPhone);
-        driverForm.add(btnAddDriver);
-        driverForm.add(btnDelDriver);
-        driverPanel.add(driverForm, BorderLayout.SOUTH);
+        driverBottom.add(driverInputRow);
+        driverBottom.add(driverBtnRow);
+        driverPanel.add(driverBottom, BorderLayout.SOUTH);
 
-        // 기사 추가/삭제 동작
         btnAddDriver.addActionListener(e -> {
             if (!txtDriverId.getText().isEmpty() && !txtDriverName.getText().isEmpty()) {
-                driverModel.addRow(new Object[]{txtDriverId.getText(), txtDriverName.getText(), txtDriverPhone.getText(), "근무중"});
+                driverModel.addRow(new Object[]{txtDriverId.getText(), txtDriverName.getText(), txtDriverPhone.getText()});
                 txtDriverId.setText("");
                 txtDriverName.setText("");
                 txtDriverPhone.setText("");
@@ -375,42 +408,45 @@ public class AdminDashboardFrame extends JFrame {
             else JOptionPane.showMessageDialog(this, "제거할 기사를 선택하세요.");
         });
 
-        // --- [우측] 버스 및 노선 정보 관리 패널 (차량번호, 노선명, 운행상태만) ---
+        // --- [우측] 버스 및 노선 정보 관리 패널 ---
         JPanel busPanel = new JPanel(new BorderLayout(5, 8));
         busPanel.setBorder(BorderFactory.createTitledBorder("2. 버스 및 노선 정보 관리"));
 
-        String[] busCols = {"차량번호", "수용 인원", "운행상태"};
+        String[] busCols = {"차량번호", "노선명"};
         Object[][] busData = {
-                {"12가 3456", "45", "운행중"},
-                {"34나 7890", "45", "운행중"},
-                {"56다 1122", "45", "대기"}
+                {"12가 3456", "천안역"},
+                {"34나 7890", "천안아산역"},
+                {"56다 1122", "천안터미널"},
+                {"78라 9988", "온양온천"}
         };
         DefaultTableModel busModel = new DefaultTableModel(busData, busCols);
         JTable busTable = new JTable(busModel);
         busTable.setRowHeight(30);
         busPanel.add(new JScrollPane(busTable), BorderLayout.CENTER);
 
-        JPanel busForm = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
-        JTextField txtBusNum = new JTextField(8);
-        JComboBox<String> cmbBusRoute = new JComboBox<>(new String[]{"천안역", "천안아산역", "천안터미널"});
-        JComboBox<String> cmbBusStatus = new JComboBox<>(new String[]{"운행중", "대기", "정비중"});
+        JPanel busBottom = new JPanel(new GridLayout(2, 1, 0, 2));
+
+        JPanel busInputRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 2));
+        JTextField txtBusNum = new JTextField(10);
+        JComboBox<String> cmbBusRoute = new JComboBox<>(new String[]{"천안역", "천안아산역", "천안터미널", "온양온천"});
+        busInputRow.add(new JLabel("차량번호:"));
+        busInputRow.add(txtBusNum);
+        busInputRow.add(new JLabel("노선명:"));
+        busInputRow.add(cmbBusRoute);
+
+        JPanel busBtnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 2));
         JButton btnAddBus = new JButton("버스 추가");
         JButton btnDelBus = new JButton("버스 삭제");
+        busBtnRow.add(btnAddBus);
+        busBtnRow.add(btnDelBus);
 
-        busForm.add(new JLabel("차량번호:"));
-        busForm.add(txtBusNum);
-        busForm.add(new JLabel("노선명:"));
-        busForm.add(cmbBusRoute);
-        busForm.add(new JLabel("상태:"));
-        busForm.add(cmbBusStatus);
-        busForm.add(btnAddBus);
-        busForm.add(btnDelBus);
-        busPanel.add(busForm, BorderLayout.SOUTH);
+        busBottom.add(busInputRow);
+        busBottom.add(busBtnRow);
+        busPanel.add(busBottom, BorderLayout.SOUTH);
 
-        // 버스 추가/삭제 동작
         btnAddBus.addActionListener(e -> {
             if (!txtBusNum.getText().isEmpty()) {
-                busModel.addRow(new Object[]{txtBusNum.getText(), cmbBusRoute.getSelectedItem(), cmbBusStatus.getSelectedItem()});
+                busModel.addRow(new Object[]{txtBusNum.getText(), cmbBusRoute.getSelectedItem()});
                 txtBusNum.setText("");
             } else {
                 JOptionPane.showMessageDialog(this, "차량번호를 입력하세요.");
@@ -422,9 +458,8 @@ public class AdminDashboardFrame extends JFrame {
             else JOptionPane.showMessageDialog(this, "삭제할 버스를 선택하세요.");
         });
 
-        // 좌우 분할 배치
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, driverPanel, busPanel);
-        splitPane.setDividerLocation(480);
+        splitPane.setDividerLocation(490);
         splitPane.setResizeWeight(0.5);
         panel.add(splitPane, BorderLayout.CENTER);
 
