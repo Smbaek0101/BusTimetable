@@ -321,7 +321,7 @@ public class AdminDashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // [화면 2] 버스기사 관리 & 버스/노선 정보 관리 통합 탭
+    // [화면 2] 버스기사 관리 & 버스/노선 정보 관리 통합 탭 (버튼 잘림 방지 2줄 배치)
     // =========================================================================
     private JPanel createBusAndDriverPanel() {
         JPanel panel = createBasePanel("■ 버스기사 및 버스/노선 통합 관리");
@@ -330,38 +330,45 @@ public class AdminDashboardFrame extends JFrame {
         JPanel driverPanel = new JPanel(new BorderLayout(5, 8));
         driverPanel.setBorder(BorderFactory.createTitledBorder("1. 버스기사 관리 (추가 / 제거)"));
 
-        String[] driverCols = {"기사 ID", "이름", "연락처", "상태"};
+        String[] driverCols = {"기사 ID", "이름", "연락처","상태"};
         Object[][] driverData = {
-                {"drv01", "김철수", "010-1234-5678", "근무중"},
-                {"drv02", "이영호", "010-2345-6789", "근무중"},
-                {"drv03", "박민수", "010-3456-7890", "휴무"}
+                {"drv01", "김철수", "010-1234-5678"},
+                {"drv02", "이영호", "010-2345-6789"},
+                {"drv03", "박민수", "010-3456-7890"}
         };
         DefaultTableModel driverModel = new DefaultTableModel(driverData, driverCols);
         JTable driverTable = new JTable(driverModel);
         driverTable.setRowHeight(30);
         driverPanel.add(new JScrollPane(driverTable), BorderLayout.CENTER);
 
-        JPanel driverForm = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
+        // 기사 입력 폼 & 버튼 2줄 분리 (잘림 방지)
+        JPanel driverBottom = new JPanel(new GridLayout(2, 1, 0, 2));
+
+        JPanel driverInputRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 2));
         JTextField txtDriverId = new JTextField(6);
         JTextField txtDriverName = new JTextField(6);
         JTextField txtDriverPhone = new JTextField(9);
+        driverInputRow.add(new JLabel("ID:"));
+        driverInputRow.add(txtDriverId);
+        driverInputRow.add(new JLabel("이름:"));
+        driverInputRow.add(txtDriverName);
+        driverInputRow.add(new JLabel("연락처:"));
+        driverInputRow.add(txtDriverPhone);
+
+        JPanel driverBtnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 2));
         JButton btnAddDriver = new JButton("기사 추가");
         JButton btnDelDriver = new JButton("선택 제거");
+        driverBtnRow.add(btnAddDriver);
+        driverBtnRow.add(btnDelDriver);
 
-        driverForm.add(new JLabel("ID:"));
-        driverForm.add(txtDriverId);
-        driverForm.add(new JLabel("이름:"));
-        driverForm.add(txtDriverName);
-        driverForm.add(new JLabel("연락처:"));
-        driverForm.add(txtDriverPhone);
-        driverForm.add(btnAddDriver);
-        driverForm.add(btnDelDriver);
-        driverPanel.add(driverForm, BorderLayout.SOUTH);
+        driverBottom.add(driverInputRow);
+        driverBottom.add(driverBtnRow);
+        driverPanel.add(driverBottom, BorderLayout.SOUTH);
 
         // 기사 추가/삭제 동작
         btnAddDriver.addActionListener(e -> {
             if (!txtDriverId.getText().isEmpty() && !txtDriverName.getText().isEmpty()) {
-                driverModel.addRow(new Object[]{txtDriverId.getText(), txtDriverName.getText(), txtDriverPhone.getText(), "근무중"});
+                driverModel.addRow(new Object[]{txtDriverId.getText(), txtDriverName.getText(), txtDriverPhone.getText()});
                 txtDriverId.setText("");
                 txtDriverName.setText("");
                 txtDriverPhone.setText("");
@@ -375,42 +382,48 @@ public class AdminDashboardFrame extends JFrame {
             else JOptionPane.showMessageDialog(this, "제거할 기사를 선택하세요.");
         });
 
-        // --- [우측] 버스 및 노선 정보 관리 패널 (차량번호, 노선명, 운행상태만) ---
+        // --- [우측] 버스 및 노선 정보 관리 패널 ---
         JPanel busPanel = new JPanel(new BorderLayout(5, 8));
         busPanel.setBorder(BorderFactory.createTitledBorder("2. 버스 및 노선 정보 관리"));
 
-        String[] busCols = {"차량번호", "수용 인원", "운행상태"};
+        String[] busCols = {"차량번호", "노선명","운행여부"};
         Object[][] busData = {
-                {"12가 3456", "45", "운행중"},
-                {"34나 7890", "45", "운행중"},
-                {"56다 1122", "45", "대기"}
+                {"12가 3456", "천안역"},
+                {"34나 7890", "천안아산역"},
+                {"56다 1122", "천안터미널"}
         };
         DefaultTableModel busModel = new DefaultTableModel(busData, busCols);
         JTable busTable = new JTable(busModel);
         busTable.setRowHeight(30);
         busPanel.add(new JScrollPane(busTable), BorderLayout.CENTER);
 
-        JPanel busForm = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 5));
-        JTextField txtBusNum = new JTextField(8);
+        // 버스 입력 폼 & 버튼 2줄 분리 (잘림 방지)
+        JPanel busBottom = new JPanel(new GridLayout(2, 1, 0, 2));
+
+        JPanel busInputRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 2));
+        JTextField txtBusNum = new JTextField(10);
         JComboBox<String> cmbBusRoute = new JComboBox<>(new String[]{"천안역", "천안아산역", "천안터미널"});
-        JComboBox<String> cmbBusStatus = new JComboBox<>(new String[]{"운행중", "대기", "정비중"});
+        busInputRow.add(new JLabel("차량번호:"));
+        busInputRow.add(txtBusNum);
+        busInputRow.add(new JLabel("노선명:"));
+        busInputRow.add(cmbBusRoute);
+        busInputRow.add(new JLabel("운행여부:"));
+        busInputRow.add(cmbBusRoute);
+
+        JPanel busBtnRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 2));
         JButton btnAddBus = new JButton("버스 추가");
         JButton btnDelBus = new JButton("버스 삭제");
+        busBtnRow.add(btnAddBus);
+        busBtnRow.add(btnDelBus);
 
-        busForm.add(new JLabel("차량번호:"));
-        busForm.add(txtBusNum);
-        busForm.add(new JLabel("노선명:"));
-        busForm.add(cmbBusRoute);
-        busForm.add(new JLabel("상태:"));
-        busForm.add(cmbBusStatus);
-        busForm.add(btnAddBus);
-        busForm.add(btnDelBus);
-        busPanel.add(busForm, BorderLayout.SOUTH);
+        busBottom.add(busInputRow);
+        busBottom.add(busBtnRow);
+        busPanel.add(busBottom, BorderLayout.SOUTH);
 
         // 버스 추가/삭제 동작
         btnAddBus.addActionListener(e -> {
             if (!txtBusNum.getText().isEmpty()) {
-                busModel.addRow(new Object[]{txtBusNum.getText(), cmbBusRoute.getSelectedItem(), cmbBusStatus.getSelectedItem()});
+                busModel.addRow(new Object[]{txtBusNum.getText(), cmbBusRoute.getSelectedItem()});
                 txtBusNum.setText("");
             } else {
                 JOptionPane.showMessageDialog(this, "차량번호를 입력하세요.");
@@ -430,7 +443,6 @@ public class AdminDashboardFrame extends JFrame {
 
         return panel;
     }
-
     // =========================================================================
     // [화면 3] 게시글 관리 패널
     // =========================================================================
