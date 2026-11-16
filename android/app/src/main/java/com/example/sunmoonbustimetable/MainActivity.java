@@ -32,4 +32,12 @@ public class MainActivity extends AppCompatActivity {
         Intent intent = new Intent(this, LoginActivity.class);
         startActivity(intent);
     }
+
+    @Override
+    protected void onDestroy() {
+        if (tabEvent != null) {
+            tabEvent.close();
+        }
+        super.onDestroy();
+    }
 }
