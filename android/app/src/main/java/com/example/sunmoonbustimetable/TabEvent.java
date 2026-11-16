@@ -97,7 +97,10 @@ public class TabEvent {
             case NOTICE:
                 screen = createScreen(R.layout.notice);
 
-                noticeEvent = new NoticeEvent();
+                if (noticeEvent == null) {
+                    noticeEvent = new NoticeEvent();
+                }
+
                 noticeEvent.setupNotice(screen);
                 break;
 
@@ -117,5 +120,11 @@ public class TabEvent {
     private View createScreen(int layoutId) {
         return LayoutInflater.from(screenContainer.getContext())
                 .inflate(layoutId, screenContainer, false);
+    }
+
+    public void close() {
+        if (noticeEvent != null) {
+            noticeEvent.close();
+        }
     }
 }
