@@ -1,5 +1,6 @@
 -- =========================================================================
 -- 선문대학교 셔틀버스 관리 시스템 (shuttle_db) 전체 스키마 및 초기 데이터 SQL
+-- (노선별 실제 등교/하교 경유 경로 및 시간표 기반 테이블 반영)
 -- =========================================================================
 
 DROP DATABASE IF EXISTS shuttle_db;
@@ -10,7 +11,6 @@ USE shuttle_db;
 -- 1. 테이블 스키마 선언 (총 13개 테이블)
 -- =========================================================================
 
--- (1) 버스기사 테이블
 CREATE TABLE driver (
     driver_id VARCHAR(30) PRIMARY KEY COMMENT '기사 로그인 ID',
     password VARCHAR(255) NOT NULL COMMENT '비밀번호',
@@ -18,137 +18,128 @@ CREATE TABLE driver (
     phone VARCHAR(20) NOT NULL COMMENT '연락처'
 ) ENGINE=InnoDB COMMENT='버스기사 정보';
 
--- (2) 버스 차량 테이블 (기사와 1:1 전담 매칭)
 CREATE TABLE bus (
     bus_id INT AUTO_INCREMENT PRIMARY KEY,
-    plate_number VARCHAR(20) NOT NULL UNIQUE COMMENT '차량번호 (예: 충남70자1234)',
-    capacity INT NOT NULL DEFAULT 45 COMMENT '좌석 정원 (입석 25% 허용 계산 기준)',
+    plate_number VARCHAR(20) NOT NULL UNIQUE COMMENT '차량번호',
+    capacity INT NOT NULL DEFAULT 45 COMMENT '좌석 정원',
     driver_id VARCHAR(30) NULL UNIQUE COMMENT '전담 버스기사 ID (1:1 연결)',
     CONSTRAINT fk_bus_driver FOREIGN KEY (driver_id) REFERENCES driver(driver_id) ON DELETE SET NULL
 ) ENGINE=InnoDB COMMENT='셔틀버스 차량 정보';
 
--- (3) 정거장 마스터 테이블
 CREATE TABLE station (
     station_id INT AUTO_INCREMENT PRIMARY KEY,
     station_name VARCHAR(100) NOT NULL UNIQUE COMMENT '정거장명',
-    is_campus TINYINT(1) NOT NULL DEFAULT 0 COMMENT '교내 정거장 여부 (1: 캠퍼스 내, 0: 외부)'
+    is_campus TINYINT(1) NOT NULL DEFAULT 0 COMMENT '교내 정거장 여부'
 ) ENGINE=InnoDB COMMENT='정거장 정보';
 
--- (4) 노선 마스터 테이블
 CREATE TABLE route (
     route_id INT AUTO_INCREMENT PRIMARY KEY,
-    route_name VARCHAR(100) NOT NULL UNIQUE COMMENT '노선명 (예: 천안아산역_평일)',
-    day_category ENUM('WEEKDAY', 'SATURDAY', 'SUNDAY') NOT NULL COMMENT '운행 요일 구분'
-) ENGINE=InnoDB COMMENT='노선 정보';
+    route_name VARCHAR(100) NOT NULL UNIQUE COMMENT '노선명',
+    day_category ENUM('WEEKDAY', 'SATURDAY', 'SUNDAY') NOT NULL COMMENT '운행 요일 구분',
+    to_campus_path VARCHAR(255) NOT NULL COMMENT '등교 운행노선 (역/터미널 -> 아산캠퍼스)',
+    from_campus_path VARCHAR(255) NOT NULL COMMENT '하교 운행노선 (아산캠퍼스 -> 역/터미널)'
+) ENGINE=InnoDB COMMENT='노선 정보 및 등하교 경로';
 
--- (5) 노선별 경유 정거장 순서 테이블
 CREATE TABLE route_station (
     route_station_id INT AUTO_INCREMENT PRIMARY KEY,
     route_id INT NOT NULL,
     station_id INT NOT NULL,
-    stop_order INT NOT NULL COMMENT '경유 순서 (1부터 시작)',
-    direction ENUM('FROM_CAMPUS', 'TURNAROUND', 'TO_CAMPUS') NOT NULL COMMENT '하교/회차/등교 구분',
+    stop_order INT NOT NULL COMMENT '시간표 컬럼 순서',
+    direction ENUM('FROM_CAMPUS', 'TURNAROUND', 'TO_CAMPUS') NOT NULL,
     FOREIGN KEY (route_id) REFERENCES route(route_id) ON DELETE CASCADE,
     FOREIGN KEY (station_id) REFERENCES station(station_id) ON DELETE CASCADE,
     UNIQUE KEY uk_route_order (route_id, stop_order)
-) ENGINE=InnoDB COMMENT='노선별 경유 정거장 순서';
+) ENGINE=InnoDB COMMENT='노선별 시간표 정거장 순서';
 
--- (6) 시간대별·방향별 구간 예상 소요시간 규칙
 CREATE TABLE route_duration_rule (
     rule_id INT AUTO_INCREMENT PRIMARY KEY,
     route_id INT NOT NULL,
     direction ENUM('FROM_CAMPUS', 'TO_CAMPUS') NOT NULL,
-    time_range_start TIME NOT NULL COMMENT '적용 시작 시각',
-    time_range_end TIME NOT NULL COMMENT '적용 종료 시각',
-    expected_minutes INT NOT NULL COMMENT '예상 소요시간(분)',
-    is_congestion TINYINT(1) NOT NULL DEFAULT 0 COMMENT '교통정체 시간대 여부',
+    time_range_start TIME NOT NULL,
+    time_range_end TIME NOT NULL,
+    expected_minutes INT NOT NULL,
+    is_congestion TINYINT(1) NOT NULL DEFAULT 0,
     FOREIGN KEY (route_id) REFERENCES route(route_id) ON DELETE CASCADE
 ) ENGINE=InnoDB COMMENT='구간별 소요시간 규칙';
 
--- (7) 배차(회차) 마스터 테이블
 CREATE TABLE dispatch (
     dispatch_id INT AUTO_INCREMENT PRIMARY KEY,
     route_id INT NOT NULL,
-    turn_number INT NOT NULL COMMENT '시간표 상의 순번 (1, 2, 3...)',
-    mon TINYINT(1) NOT NULL DEFAULT 1 COMMENT '월요일 운행 여부',
-    tue TINYINT(1) NOT NULL DEFAULT 1 COMMENT '화요일 운행 여부',
-    wed TINYINT(1) NOT NULL DEFAULT 1 COMMENT '수요일 운행 여부',
-    thu TINYINT(1) NOT NULL DEFAULT 1 COMMENT '목요일 운행 여부',
-    fri TINYINT(1) NOT NULL DEFAULT 1 COMMENT '금요일 운행 여부 (금(X)면 0)',
-    sat TINYINT(1) NOT NULL DEFAULT 0 COMMENT '토요일 운행 여부',
-    sun TINYINT(1) NOT NULL DEFAULT 0 COMMENT '일요일 운행 여부',
-    allow_student_hall TINYINT(1) NOT NULL DEFAULT 0 COMMENT '빨간색 칸: 학생회관 승차 가능 여부',
-    bus_count INT NOT NULL DEFAULT 1 COMMENT '노란색 칸: 운행 대수 (일반 1, 증차 시 2)',
+    turn_number INT NOT NULL COMMENT '시간표 순번',
+    direction_type ENUM('TO_CAMPUS', 'FROM_CAMPUS', 'ROUND_TRIP') NOT NULL DEFAULT 'ROUND_TRIP'
+        COMMENT 'TO_CAMPUS: 등교 전용, FROM_CAMPUS: 하교 전용, ROUND_TRIP: 왕복(하교+등교)',
+    mon TINYINT(1) NOT NULL DEFAULT 1,
+    tue TINYINT(1) NOT NULL DEFAULT 1,
+    wed TINYINT(1) NOT NULL DEFAULT 1,
+    thu TINYINT(1) NOT NULL DEFAULT 1,
+    fri TINYINT(1) NOT NULL DEFAULT 1,
+    sat TINYINT(1) NOT NULL DEFAULT 0,
+    sun TINYINT(1) NOT NULL DEFAULT 0,
+    allow_student_hall TINYINT(1) NOT NULL DEFAULT 0 COMMENT '하교 시 학생회관 승차 가능 여부',
+    bus_count INT NOT NULL DEFAULT 1 COMMENT '운행 대수',
     special_note VARCHAR(100) NULL COMMENT '운행 특이사항',
     FOREIGN KEY (route_id) REFERENCES route(route_id) ON DELETE CASCADE
 ) ENGINE=InnoDB COMMENT='회차별 배차 스케줄';
 
--- (8) 회차별 실제 투입 버스 및 기사 매핑
 CREATE TABLE dispatch_bus (
     dispatch_bus_id INT AUTO_INCREMENT PRIMARY KEY,
     dispatch_id INT NOT NULL,
     bus_id INT NOT NULL,
     driver_id VARCHAR(30) NOT NULL,
-    vehicle_seq INT NOT NULL DEFAULT 1 COMMENT '1호차, 2호차 구분',
-    active_days VARCHAR(30) NOT NULL DEFAULT 'MON,TUE,WED,THU,FRI' COMMENT '해당 차량 투입 요일',
+    vehicle_seq INT NOT NULL DEFAULT 1,
+    active_days VARCHAR(30) NOT NULL DEFAULT 'MON,TUE,WED,THU,FRI',
     FOREIGN KEY (dispatch_id) REFERENCES dispatch(dispatch_id) ON DELETE CASCADE,
     FOREIGN KEY (bus_id) REFERENCES bus(bus_id),
     FOREIGN KEY (driver_id) REFERENCES driver(driver_id)
 ) ENGINE=InnoDB COMMENT='배차 회차별 차량·기사 배정';
 
--- (9) 회차별·정거장별 상세 시간표
 CREATE TABLE timetable_detail (
     detail_id INT AUTO_INCREMENT PRIMARY KEY,
     dispatch_id INT NOT NULL,
     station_id INT NOT NULL,
-    stop_status ENUM('SCHEDULED', 'CONDITIONAL', 'PASS_THROUGH', 'SKIP') NOT NULL
-        COMMENT 'SCHEDULED:정시마감, CONDITIONAL:탄력정차, PASS_THROUGH:단순경유, SKIP:X(미정차)',
-    scheduled_time TIME NULL COMMENT '정시 출발/도착 시각',
-    min_offset_min INT NULL COMMENT '탄력정차 최소 소요분',
-    max_offset_min INT NULL COMMENT '탄력정차 최대 소요분',
+    stop_status ENUM('SCHEDULED', 'CONDITIONAL', 'PASS_THROUGH', 'SKIP') NOT NULL,
+    scheduled_time TIME NULL,
+    min_offset_min INT NULL,
+    max_offset_min INT NULL,
     FOREIGN KEY (dispatch_id) REFERENCES dispatch(dispatch_id) ON DELETE CASCADE,
     FOREIGN KEY (station_id) REFERENCES station(station_id)
 ) ENGINE=InnoDB COMMENT='정거장별 상세 시간표';
 
--- (10) 공휴일 및 학사일정 예외 테이블
 CREATE TABLE calendar_exception (
     exception_date DATE PRIMARY KEY,
-    operation_type ENUM('NO_SERVICE', 'AS_SUNDAY', 'AS_SATURDAY') NOT NULL COMMENT '운행없음/일요일시간표/토요일시간표',
-    reason VARCHAR(100) NOT NULL COMMENT '사유'
+    operation_type ENUM('NO_SERVICE', 'AS_SUNDAY', 'AS_SATURDAY') NOT NULL,
+    reason VARCHAR(100) NOT NULL
 ) ENGINE=InnoDB COMMENT='특수일 운행 예외 스케줄';
 
--- (11) 실시간 운행 현황 로그 테이블
 CREATE TABLE operation_log (
     log_id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    operation_date DATE NOT NULL COMMENT '운행 일자',
-    dispatch_bus_id INT NOT NULL COMMENT '운행 중인 배차 차량 ID',
-    current_station_id INT NULL COMMENT '현재 위치 정거장 ID',
-    current_passengers INT NOT NULL DEFAULT 0 COMMENT '현재 탑승 인원 수',
-    status ENUM('WAITING', 'RUNNING', 'COMPLETED', 'DELAYED') NOT NULL DEFAULT 'WAITING' COMMENT '운행 상태',
+    operation_date DATE NOT NULL,
+    dispatch_bus_id INT NOT NULL,
+    current_station_id INT NULL,
+    current_passengers INT NOT NULL DEFAULT 0,
+    status ENUM('WAITING', 'RUNNING', 'COMPLETED', 'DELAYED') NOT NULL DEFAULT 'WAITING',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     FOREIGN KEY (dispatch_bus_id) REFERENCES dispatch_bus(dispatch_bus_id),
     FOREIGN KEY (current_station_id) REFERENCES station(station_id)
 ) ENGINE=InnoDB COMMENT='실시간 버스 위치 및 인원 현황';
 
--- (12) 게시글(문의 및 분실물) 테이블
 CREATE TABLE board_post (
     post_id INT AUTO_INCREMENT PRIMARY KEY,
-    category ENUM('INQUIRY', 'LOST_ITEM', 'ETC') NOT NULL DEFAULT 'INQUIRY' COMMENT '게시글 분류',
-    title VARCHAR(200) NOT NULL COMMENT '제목',
-    content TEXT NOT NULL COMMENT '상세 내용',
-    author_name VARCHAR(50) NOT NULL COMMENT '작성자',
+    category ENUM('INQUIRY', 'LOST_ITEM', 'ETC') NOT NULL DEFAULT 'INQUIRY',
+    title VARCHAR(200) NOT NULL,
+    content TEXT NOT NULL,
+    author_name VARCHAR(50) NOT NULL,
     author_role ENUM('STUDENT', 'DRIVER', 'ADMIN') NOT NULL DEFAULT 'STUDENT',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB COMMENT='모바일-관리자 연동 게시판';
 
--- (13) 학생 공지 및 타이머 예약 발송 테이블
 CREATE TABLE notice (
     notice_id INT AUTO_INCREMENT PRIMARY KEY,
-    title VARCHAR(200) NOT NULL COMMENT '공지 제목',
-    content TEXT NOT NULL COMMENT '공지 내용',
-    is_scheduled TINYINT(1) NOT NULL DEFAULT 0 COMMENT '예약 발송 여부 (0: 즉시, 1: 예약)',
-    scheduled_time TIME NULL COMMENT '예약 발송 시각',
-    is_sent TINYINT(1) NOT NULL DEFAULT 0 COMMENT '발송 완료 여부',
+    title VARCHAR(200) NOT NULL,
+    content TEXT NOT NULL,
+    is_scheduled TINYINT(1) NOT NULL DEFAULT 0,
+    scheduled_time TIME NULL,
+    is_sent TINYINT(1) NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB COMMENT='학생 공지 및 예약 발송 관리';
 
@@ -183,43 +174,84 @@ INSERT INTO bus (plate_number, capacity, driver_id) VALUES
 
 
 -- =========================================================================
--- 3. 정거장, 노선, 경유 순서, 구간 소요시간 규칙 마스터 데이터
+-- 3. 정거장 및 노선(등교/하교 경유 경로 포함) 마스터 데이터
 -- =========================================================================
 
 INSERT INTO station (station_name, is_campus) VALUES
 ('아산캠퍼스(출발)', 1),
 ('아산캠퍼스(도착)', 1),
+-- 천안아산역 경유지
+('탕정역', 0),
+('시티프라디움', 0),
 ('천안아산역(출발)', 0),
+-- 천안역 경유지
+('월봉청솔1단지', 0),
+('쌍용동하이마트', 0),
 ('천안역(출발)', 0),
-('하이렉스파 건너편', 0),
+('하이렉스파건너편', 0),
 ('용암마을', 0),
+-- 천안터미널 경유지
+('불당상업지구 입구', 0),
+('그린빌아파트', 0),
+('한방병원 건너편', 0),
 ('천안터미널', 0),
-('두정동 맥도날드', 0),
+('두정동(대전한방병원 옆) 맥도날드', 0),
 ('홈마트 에브리데이', 0),
 ('서울대정병원', 0),
-('주은아파트', 0),
+('갤러리아 건너편', 0),
+-- 온양온천역 경유지
+('주은아파트 버스정류장', 0),
 ('온양온천역', 0),
 ('아산터미널', 0),
-('권곡초', 0);
+('권곡초 버스정류장', 0);
 
-INSERT INTO route (route_name, day_category) VALUES
-('천안아산역_평일', 'WEEKDAY'),
-('천안역_평일', 'WEEKDAY'),
-('천안터미널_평일', 'WEEKDAY'),
-('온양온천역_평일', 'WEEKDAY'),
-('천안아산역_토요일', 'SATURDAY'),
-('천안역_토요일', 'SATURDAY'),
-('천안터미널_토요일', 'SATURDAY'),
-('천안아산역_일요일', 'SUNDAY'),
-('천안역_일요일', 'SUNDAY'),
-('천안터미널_일요일', 'SUNDAY');
+INSERT INTO route (route_name, day_category, to_campus_path, from_campus_path) VALUES
+('천안아산역_평일', 'WEEKDAY',
+ '천안아산역 > 아산캠퍼스',
+ '아산캠퍼스 > 탕정역 > 시티프라디움 > 천안아산역'),
 
--- 노선별 정거장 경유 순서 매핑
+('천안역_평일', 'WEEKDAY',
+ '천안역 > 하이렉스파건너편 > 용암마을 > 아산캠퍼스',
+ '아산캠퍼스 > 월봉청솔1단지 > 쌍용동하이마트 > 천안역'),
+
+('천안터미널_평일', 'WEEKDAY',
+ '천안터미널 > 두정동(대전한방병원 옆) 맥도날드 > 홈마트 에브리데이 > 서울대정병원 > 갤러리아 건너편 > 아산캠퍼스',
+ '아산캠퍼스 > 불당상업지구 입구 > 그린빌아파트 > 한방병원 건너편 > 천안터미널'),
+
+('온양온천역_평일', 'WEEKDAY',
+ '주은아파트 버스정류장 > 온양온천역 > 아산터미널 > 권곡초 버스정류장 > 아산캠퍼스',
+ '아산캠퍼스 > 온양온천역'),
+
+('천안아산역_토요일', 'SATURDAY',
+ '천안아산역 > 아산캠퍼스',
+ '아산캠퍼스 > 탕정역 > 시티프라디움 > 천안아산역'),
+
+('천안역_토요일', 'SATURDAY',
+ '천안역 > 하이렉스파건너편 > 용암마을 > 아산캠퍼스',
+ '아산캠퍼스 > 월봉청솔1단지 > 쌍용동하이마트 > 천안역'),
+
+('천안터미널_토요일', 'SATURDAY',
+ '천안터미널 > 두정동(대전한방병원 옆) 맥도날드 > 홈마트 에브리데이 > 서울대정병원 > 갤러리아 건너편 > 아산캠퍼스',
+ '아산캠퍼스 > 불당상업지구 입구 > 그린빌아파트 > 한방병원 건너편 > 천안터미널'),
+
+('천안아산역_일요일', 'SUNDAY',
+ '천안아산역 > 아산캠퍼스',
+ '아산캠퍼스 > 탕정역 > 시티프라디움 > 천안아산역'),
+
+('천안역_일요일', 'SUNDAY',
+ '천안역 > 하이렉스파건너편 > 용암마을 > 아산캠퍼스',
+ '아산캠퍼스 > 월봉청솔1단지 > 쌍용동하이마트 > 천안역'),
+
+('천안터미널_일요일', 'SUNDAY',
+ '천안터미널 > 두정동(대전한방병원 옆) 맥도날드 > 홈마트 에브리데이 > 서울대정병원 > 갤러리아 건너편 > 아산캠퍼스',
+ '아산캠퍼스 > 불당상업지구 입구 > 그린빌아파트 > 한방병원 건너편 > 천안터미널');
+
+-- 노선별 시간표에 실제 표시되는 정거장 매핑 (예상시간이 없는 단순 경유지는 제외)
 INSERT INTO route_station (route_id, station_id, stop_order, direction)
 SELECT r.route_id, s.station_id, v.ord, v.dir
 FROM route r
 JOIN (
-    -- 천안아산역 (평일/토/일 공통 3개 컬럼)
+    -- 천안아산역
     SELECT '천안아산역_평일' AS rname, '아산캠퍼스(출발)' AS sname, 1 AS ord, 'FROM_CAMPUS' AS dir UNION ALL
     SELECT '천안아산역_평일', '천안아산역(출발)', 2, 'TURNAROUND' UNION ALL
     SELECT '천안아산역_평일', '아산캠퍼스(도착)', 3, 'TO_CAMPUS' UNION ALL
@@ -230,10 +262,10 @@ JOIN (
     SELECT '천안아산역_일요일', '천안아산역(출발)', 2, 'TURNAROUND' UNION ALL
     SELECT '천안아산역_일요일', '아산캠퍼스(도착)', 3, 'TO_CAMPUS' UNION ALL
 
-    -- 천안역 (평일 5개 컬럼 / 토·일 3개 컬럼)
+    -- 천안역
     SELECT '천안역_평일', '아산캠퍼스(출발)', 1, 'FROM_CAMPUS' UNION ALL
     SELECT '천안역_평일', '천안역(출발)', 2, 'TURNAROUND' UNION ALL
-    SELECT '천안역_평일', '하이렉스파 건너편', 3, 'TO_CAMPUS' UNION ALL
+    SELECT '천안역_평일', '하이렉스파건너편', 3, 'TO_CAMPUS' UNION ALL
     SELECT '천안역_평일', '용암마을', 4, 'TO_CAMPUS' UNION ALL
     SELECT '천안역_평일', '아산캠퍼스(도착)', 5, 'TO_CAMPUS' UNION ALL
     SELECT '천안역_토요일', '아산캠퍼스(출발)', 1, 'FROM_CAMPUS' UNION ALL
@@ -243,10 +275,10 @@ JOIN (
     SELECT '천안역_일요일', '천안역(출발)', 2, 'TURNAROUND' UNION ALL
     SELECT '천안역_일요일', '아산캠퍼스(도착)', 3, 'TO_CAMPUS' UNION ALL
 
-    -- 천안터미널 (평일 6개 컬럼 / 토·일 3개 컬럼)
+    -- 천안터미널
     SELECT '천안터미널_평일', '아산캠퍼스(출발)', 1, 'FROM_CAMPUS' UNION ALL
     SELECT '천안터미널_평일', '천안터미널', 2, 'TURNAROUND' UNION ALL
-    SELECT '천안터미널_평일', '두정동 맥도날드', 3, 'TO_CAMPUS' UNION ALL
+    SELECT '천안터미널_평일', '두정동(대전한방병원 옆) 맥도날드', 3, 'TO_CAMPUS' UNION ALL
     SELECT '천안터미널_평일', '홈마트 에브리데이', 4, 'TO_CAMPUS' UNION ALL
     SELECT '천안터미널_평일', '서울대정병원', 5, 'TO_CAMPUS' UNION ALL
     SELECT '천안터미널_평일', '아산캠퍼스(도착)', 6, 'TO_CAMPUS' UNION ALL
@@ -257,37 +289,19 @@ JOIN (
     SELECT '천안터미널_일요일', '천안터미널', 2, 'TURNAROUND' UNION ALL
     SELECT '천안터미널_일요일', '아산캠퍼스(도착)', 3, 'TO_CAMPUS' UNION ALL
 
-    -- 온양온천역 (평일 전용 6개 컬럼)
+    -- 온양온천역
     SELECT '온양온천역_평일', '아산캠퍼스(출발)', 1, 'FROM_CAMPUS' UNION ALL
-    SELECT '온양온천역_평일', '주은아파트', 2, 'TO_CAMPUS' UNION ALL
+    SELECT '온양온천역_평일', '주은아파트 버스정류장', 2, 'TO_CAMPUS' UNION ALL
     SELECT '온양온천역_평일', '온양온천역', 3, 'TURNAROUND' UNION ALL
     SELECT '온양온천역_평일', '아산터미널', 4, 'TO_CAMPUS' UNION ALL
-    SELECT '온양온천역_평일', '권곡초', 5, 'TO_CAMPUS' UNION ALL
+    SELECT '온양온천역_평일', '권곡초 버스정류장', 5, 'TO_CAMPUS' UNION ALL
     SELECT '온양온천역_평일', '아산캠퍼스(도착)', 6, 'TO_CAMPUS'
 ) v ON r.route_name = v.rname
 JOIN station s ON s.station_name = v.sname;
 
--- 구간별 소요시간 규칙
-INSERT INTO route_duration_rule (route_id, direction, time_range_start, time_range_end, expected_minutes, is_congestion)
-SELECT route_id, 'FROM_CAMPUS', '00:00:00', '23:59:59', 20, 0 FROM route WHERE route_name = '천안아산역_평일'
-UNION ALL
-SELECT route_id, 'TO_CAMPUS', '00:00:00', '23:59:59', 15, 0 FROM route WHERE route_name = '천안아산역_평일'
-UNION ALL
-SELECT route_id, 'FROM_CAMPUS', '08:00:00', '09:00:00', 35, 1 FROM route WHERE route_name = '천안역_평일'
-UNION ALL
-SELECT route_id, 'FROM_CAMPUS', '17:30:00', '19:30:00', 35, 1 FROM route WHERE route_name = '천안역_평일'
-UNION ALL
-SELECT route_id, 'TO_CAMPUS', '08:00:00', '09:00:00', 30, 1 FROM route WHERE route_name = '천안역_평일'
-UNION ALL
-SELECT route_id, 'TO_CAMPUS', '17:30:00', '19:30:00', 30, 1 FROM route WHERE route_name = '천안역_평일'
-UNION ALL
-SELECT route_id, 'FROM_CAMPUS', '08:00:00', '09:00:00', 40, 1 FROM route WHERE route_name = '천안터미널_평일'
-UNION ALL
-SELECT route_id, 'FROM_CAMPUS', '16:30:00', '19:30:00', 40, 1 FROM route WHERE route_name = '천안터미널_평일';
-
 
 -- =========================================================================
--- 4. 2026-2학기 셔틀버스 시간표 적재 프로시저 (평일 + 토요일 + 일요일 전체)
+-- 4. 2026-2학기 셔틀버스 시간표 적재 프로시저
 -- =========================================================================
 
 DELIMITER $$
@@ -297,9 +311,7 @@ BEGIN
     DECLARE v_route_id INT;
     DECLARE v_disp_id INT;
 
-    -- ---------------------------------------------------------------------
     -- [A] 천안아산역_평일 (42개 회차)
-    -- ---------------------------------------------------------------------
     SELECT route_id INTO v_route_id FROM route WHERE route_name = '천안아산역_평일';
 
     DROP TEMPORARY TABLE IF EXISTS tmp_caa;
@@ -364,8 +376,8 @@ BEGIN
             FETCH cur INTO v_turn, v_dep, v_sta, v_arr, v_fri, v_hall, v_bcnt, v_note;
             IF done THEN LEAVE read_loop; END IF;
 
-            INSERT INTO dispatch (route_id, turn_number, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note)
-            VALUES (v_route_id, v_turn, 1, 1, 1, 1, v_fri, 0, 0, v_hall, v_bcnt, v_note);
+            INSERT INTO dispatch (route_id, turn_number, direction_type, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note)
+            VALUES (v_route_id, v_turn, IF(v_dep='X', 'TO_CAMPUS', 'ROUND_TRIP'), 1, 1, 1, 1, v_fri, 0, 0, v_hall, v_bcnt, v_note);
             SET v_disp_id = LAST_INSERT_ID();
 
             INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
@@ -383,9 +395,7 @@ BEGIN
         CLOSE cur;
     END;
 
-    -- ---------------------------------------------------------------------
     -- [B] 천안역_평일 (33개 회차)
-    -- ---------------------------------------------------------------------
     SELECT route_id INTO v_route_id FROM route WHERE route_name = '천안역_평일';
 
     DROP TEMPORARY TABLE IF EXISTS tmp_ca;
@@ -441,8 +451,8 @@ BEGIN
             FETCH cur INTO v_turn, v_dep, v_sta, v_hi, v_yong, v_arr, v_fri, v_hall, v_note;
             IF done THEN LEAVE read_loop; END IF;
 
-            INSERT INTO dispatch (route_id, turn_number, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note)
-            VALUES (v_route_id, v_turn, 1, 1, 1, 1, v_fri, 0, 0, v_hall, 1, v_note);
+            INSERT INTO dispatch (route_id, turn_number, direction_type, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note)
+            VALUES (v_route_id, v_turn, IF(v_dep='X', 'TO_CAMPUS', 'ROUND_TRIP'), 1, 1, 1, 1, v_fri, 0, 0, v_hall, 1, v_note);
             SET v_disp_id = LAST_INSERT_ID();
 
             INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
@@ -455,10 +465,10 @@ BEGIN
 
             IF v_hi = 'COND' THEN
                 INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, min_offset_min, max_offset_min)
-                SELECT v_disp_id, station_id, 'CONDITIONAL', 5, 10 FROM station WHERE station_name='하이렉스파 건너편';
+                SELECT v_disp_id, station_id, 'CONDITIONAL', 5, 10 FROM station WHERE station_name='하이렉스파건너편';
             ELSE
                 INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
-                SELECT v_disp_id, station_id, 'SCHEDULED', STR_TO_DATE(v_hi,'%H:%i') FROM station WHERE station_name='하이렉스파 건너편';
+                SELECT v_disp_id, station_id, 'SCHEDULED', STR_TO_DATE(v_hi,'%H:%i') FROM station WHERE station_name='하이렉스파건너편';
             END IF;
 
             IF v_yong = 'COND2' THEN
@@ -476,9 +486,7 @@ BEGIN
         CLOSE cur;
     END;
 
-    -- ---------------------------------------------------------------------
     -- [C] 천안터미널_평일 (38개 회차)
-    -- ---------------------------------------------------------------------
     SELECT route_id INTO v_route_id FROM route WHERE route_name = '천안터미널_평일';
 
     DROP TEMPORARY TABLE IF EXISTS tmp_ct;
@@ -539,8 +547,8 @@ BEGIN
             FETCH cur INTO v_turn, v_dep, v_term, v_mc, v_arr, v_fri, v_hall, v_note;
             IF done THEN LEAVE read_loop; END IF;
 
-            INSERT INTO dispatch (route_id, turn_number, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note)
-            VALUES (v_route_id, v_turn, 1, 1, 1, 1, v_fri, 0, 0, v_hall, 1, v_note);
+            INSERT INTO dispatch (route_id, turn_number, direction_type, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note)
+            VALUES (v_route_id, v_turn, IF(v_dep='X', 'TO_CAMPUS', 'ROUND_TRIP'), 1, 1, 1, 1, v_fri, 0, 0, v_hall, 1, v_note);
             SET v_disp_id = LAST_INSERT_ID();
 
             INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
@@ -553,13 +561,13 @@ BEGIN
 
             IF v_mc = 'COND' THEN
                 INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, min_offset_min, max_offset_min)
-                SELECT v_disp_id, station_id, 'CONDITIONAL', 5, 20 FROM station WHERE station_name='두정동 맥도날드';
+                SELECT v_disp_id, station_id, 'CONDITIONAL', 5, 20 FROM station WHERE station_name='두정동(대전한방병원 옆) 맥도날드';
 
                 INSERT INTO timetable_detail (dispatch_id, station_id, stop_status)
                 SELECT v_disp_id, station_id, 'PASS_THROUGH' FROM station WHERE station_name IN ('홈마트 에브리데이', '서울대정병원');
             ELSE
                 INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
-                SELECT v_disp_id, station_id, 'SCHEDULED', STR_TO_DATE(v_mc,'%H:%i') FROM station WHERE station_name='두정동 맥도날드';
+                SELECT v_disp_id, station_id, 'SCHEDULED', STR_TO_DATE(v_mc,'%H:%i') FROM station WHERE station_name='두정동(대전한방병원 옆) 맥도날드';
 
                 INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, min_offset_min, max_offset_min)
                 SELECT v_disp_id, station_id, 'CONDITIONAL', 5, 10 FROM station WHERE station_name='홈마트 에브리데이';
@@ -575,9 +583,7 @@ BEGIN
         CLOSE cur;
     END;
 
-    -- ---------------------------------------------------------------------
     -- [D] 온양온천역_평일 (7개 회차)
-    -- ---------------------------------------------------------------------
     SELECT route_id INTO v_route_id FROM route WHERE route_name = '온양온천역_평일';
 
     DROP TEMPORARY TABLE IF EXISTS tmp_oy;
@@ -607,8 +613,8 @@ BEGIN
             FETCH cur INTO v_turn, v_dep, v_jueun, v_oy, v_asan, v_arr, v_fri, v_hall, v_note;
             IF done THEN LEAVE read_loop; END IF;
 
-            INSERT INTO dispatch (route_id, turn_number, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note)
-            VALUES (v_route_id, v_turn, 1, 1, 1, 1, v_fri, 0, 0, v_hall, 1, v_note);
+            INSERT INTO dispatch (route_id, turn_number, direction_type, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note)
+            VALUES (v_route_id, v_turn, IF(v_dep='X', 'TO_CAMPUS', 'ROUND_TRIP'), 1, 1, 1, 1, v_fri, 0, 0, v_hall, 1, v_note);
             SET v_disp_id = LAST_INSERT_ID();
 
             INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
@@ -619,7 +625,7 @@ BEGIN
             SELECT v_disp_id, station_id,
                    CASE WHEN v_jueun='X' THEN 'SKIP' WHEN v_jueun='PASS' THEN 'PASS_THROUGH' ELSE 'SCHEDULED' END,
                    CASE WHEN v_jueun IN ('X','PASS') THEN NULL ELSE STR_TO_DATE(v_jueun,'%H:%i') END
-            FROM station WHERE station_name='주은아파트';
+            FROM station WHERE station_name='주은아파트 버스정류장';
 
             INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
             SELECT v_disp_id, station_id, 'SCHEDULED', STR_TO_DATE(v_oy,'%H:%i') FROM station WHERE station_name='온양온천역';
@@ -628,7 +634,7 @@ BEGIN
             SELECT v_disp_id, station_id, 'SCHEDULED', STR_TO_DATE(v_asan,'%H:%i') FROM station WHERE station_name='아산터미널';
 
             INSERT INTO timetable_detail (dispatch_id, station_id, stop_status)
-            SELECT v_disp_id, station_id, 'PASS_THROUGH' FROM station WHERE station_name='권곡초';
+            SELECT v_disp_id, station_id, 'PASS_THROUGH' FROM station WHERE station_name='권곡초 버스정류장';
 
             INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
             SELECT v_disp_id, station_id, 'SCHEDULED', STR_TO_DATE(v_arr,'%H:%i') FROM station WHERE station_name='아산캠퍼스(도착)';
@@ -636,9 +642,7 @@ BEGIN
         CLOSE cur;
     END;
 
-    -- ---------------------------------------------------------------------
     -- [E] 휴일(토요일 / 일요일) 전체 노선 시간표 (28개 회차)
-    -- ---------------------------------------------------------------------
     DROP TEMPORARY TABLE IF EXISTS tmp_wk;
     CREATE TEMPORARY TABLE tmp_wk (
         rname VARCHAR(50), mid_station VARCHAR(50), turn INT,
@@ -646,7 +650,6 @@ BEGIN
     );
 
     INSERT INTO tmp_wk VALUES
-    -- 토요일 (천안아산역 / 천안역 / 천안터미널 각 4회)
     ('천안아산역_토요일','천안아산역(출발)',1,'08:00','08:20','08:35',1),
     ('천안아산역_토요일','천안아산역(출발)',2,'12:00','12:20','12:35',1),
     ('천안아산역_토요일','천안아산역(출발)',3,'16:10','16:30','16:45',1),
@@ -662,7 +665,6 @@ BEGIN
     ('천안터미널_토요일','천안터미널',3,'16:00','16:30','17:00',1),
     ('천안터미널_토요일','천안터미널',4,'18:00','18:30','19:00',1),
 
-    -- 일요일 (천안아산역 6회 / 천안역 5회 / 천안터미널 5회)
     ('천안아산역_일요일','천안아산역(출발)',1,'09:00','09:20','09:35',0),
     ('천안아산역_일요일','천안아산역(출발)',2,'12:00','12:20','12:35',0),
     ('천안아산역_일요일','천안아산역(출발)',3,'16:10','16:30','16:45',0),
@@ -697,8 +699,8 @@ BEGIN
 
             SELECT route_id INTO v_route_id FROM route WHERE route_name = v_rname;
 
-            INSERT INTO dispatch (route_id, turn_number, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count)
-            VALUES (v_route_id, v_turn, 0, 0, 0, 0, 0, v_issat, IF(v_issat=1,0,1), 0, 1);
+            INSERT INTO dispatch (route_id, turn_number, direction_type, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count)
+            VALUES (v_route_id, v_turn, 'ROUND_TRIP', 0, 0, 0, 0, 0, v_issat, IF(v_issat=1,0,1), 0, 1);
             SET v_disp_id = LAST_INSERT_ID();
 
             INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time)
@@ -722,13 +724,12 @@ END$$
 
 DELIMITER ;
 
--- 프로시저 실행 및 임시 프로시저 정리
 CALL sp_load_all_timetables();
 DROP PROCEDURE IF EXISTS sp_load_all_timetables;
 
 
 -- =========================================================================
--- 5. 초기 배차-기사/차량 매핑 샘플 데이터 (1:1 매칭된 기사/차량 자동 연결)
+-- 5. 초기 배차-기사/차량 매핑 샘플 데이터
 -- =========================================================================
 
 INSERT INTO dispatch_bus (dispatch_id, bus_id, driver_id, vehicle_seq, active_days)
@@ -746,7 +747,6 @@ JOIN bus b ON b.driver_id = CASE
     WHEN r.route_name = '온양온천역_평일' AND d.turn_number = 1 THEN 'drv08'
 END;
 
--- 증차(2대 운행) 회차 2호차 추가 배정 샘플
 INSERT INTO dispatch_bus (dispatch_id, bus_id, driver_id, vehicle_seq, active_days)
 SELECT d.dispatch_id, b.bus_id, b.driver_id, 2, 'MON,TUE'
 FROM dispatch d
@@ -783,13 +783,4 @@ INSERT INTO board_post (category, title, content, author_name, author_role) VALU
 INSERT INTO notice (title, content, is_scheduled, scheduled_time, is_sent) VALUES
 ('2026-2학기 셔틀버스 정상 운행 안내', '학생회관 승강장은 평일 13:30~15:30 및 19:30~막차 시간에만 정차합니다.', 0, NULL, 1);
 
--- =========================================================================
--- 7. 적재 결과 요약 확인
--- =========================================================================
-SELECT '노선별 적재 배차 수' AS 구분, r.route_name, COUNT(d.dispatch_id) AS 회차수
-FROM route r LEFT JOIN dispatch d ON r.route_id = d.route_id
-GROUP BY r.route_id, r.route_name;
-
-SELECT '1:1 매칭 기사/버스 수' AS 구분, COUNT(*) AS 총_인원_및_차량수
-FROM driver d JOIN bus b ON d.driver_id = b.driver_id;
-```[cite: 15, 16]
+SELECT route_name, to_campus_path, from_campus_path FROM route;

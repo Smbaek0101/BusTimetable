@@ -3,14 +3,15 @@ import java.util.Map;
 
 public class ShuttleDTO {
 
-    // 1. 시간표 1개 회차(Row) 정보
+    // 1. 시간표 1개 회차(Row) 정보 (전체 통합 보기용)
     public static class ScheduleRow {
         public int dispatchId;
         public String dayInfo;           // 예: "월~금", "월~목", "토", "일"
+        public String directionType;     // TO_CAMPUS, FROM_CAMPUS, ROUND_TRIP
         public boolean mon, tue, wed, thu, fri, sat, sun;
         public int turnNumber;           // 순번 (1, 2, 3...)
         public Map<String, String> stationTimes = new LinkedHashMap<>();
-        public String driverName;        // 담당 기사명 (전담 차량번호 포함 표시)
+        public String driverName;        // 담당 기사명 (전담 차량번호 포함)
         public boolean allowStudentHall; // 학생회관 승차 가능 여부
         public int busCount;             // 운행 대수
         public String specialNote;       // 운행 특이사항
@@ -38,7 +39,24 @@ public class ShuttleDTO {
         }
     }
 
-    // 2. 버스기사 정보
+    // 2. [신규] 등교 / 하교 분리 시간표 1행 정보
+    public static class DirectionScheduleRow {
+        public int dispatchId;
+        public String dayInfo;
+        public int turnNumber;
+        public String directionLabel;    // "등교" 또는 "하교"
+        public String departurePoint;    // 출발지
+        public String departureTime;     // 출발 시각
+        public String viaInfo;           // 경유/소요 정보
+        public String arrivalPoint;      // 도착지
+        public String arrivalTime;       // 도착 시각
+        public boolean allowStudentHall; // 학생회관 승차 가능 여부
+        public int busCount;             // 운행 대수
+        public String assignedInfo;      // 담당 기사(전담 차량)
+        public String specialNote;       // 특이사항
+    }
+
+    // 3. 버스기사 정보
     public static class DriverInfo {
         public String driverId;
         public String password;
@@ -53,7 +71,7 @@ public class ShuttleDTO {
         }
     }
 
-    // 3. 버스 차량 정보
+    // 4. 버스 차량 정보
     public static class BusInfo {
         public int busId;
         public String plateNumber;
@@ -67,7 +85,7 @@ public class ShuttleDTO {
         }
     }
 
-    // 4. [신규] 버스기사 + 전담 버스 1:1 통합 정보
+    // 5. 버스기사 + 전담 버스 1:1 통합 정보
     public static class DriverBusInfo {
         public String driverId;
         public String password;
@@ -89,7 +107,7 @@ public class ShuttleDTO {
         }
     }
 
-    // 5. 게시글 정보
+    // 6. 게시글 정보
     public static class PostInfo {
         public int postId;
         public String category;
@@ -108,7 +126,7 @@ public class ShuttleDTO {
         }
     }
 
-    // 6. 공지사항 정보
+    // 7. 공지사항 정보
     public static class NoticeInfo {
         public int noticeId;
         public String title;

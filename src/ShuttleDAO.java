@@ -4,6 +4,24 @@ import java.util.List;
 
 public class ShuttleDAO {
 
+    // 반환값: String[]{ to_campus_path (등교 경로), from_campus_path (하교 경로) }
+    public String[] selectRoutePaths(String routeName) throws SQLException {
+        String sql = "SELECT to_campus_path, from_campus_path FROM route WHERE route_name = ? LIMIT 1";
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setString(1, routeName);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                if (rs.next()) {
+                    return new String[]{
+                            rs.getString("to_campus_path"),
+                            rs.getString("from_campus_path")
+                    };
+                }
+            }
+        }
+        return new String[]{"-", "-"};
+    }
+
     // 1. 노선명으로 경유 정거장 목록 순서대로 조회
     public List<String> selectStationsByRouteName(String routeName) throws SQLException {
         List<String> stations = new ArrayList<>();
@@ -24,13 +42,13 @@ public class ShuttleDAO {
         return stations;
     }
 
-    // 2. 노선명 기준 전체 배차 및 정거장별 상세 시간표 조회 (담당 기사 + 전담 차량번호 포함)
+    // 2. 노선명 기준 전체 배차 및 정거장별 상세 시간표 조회
     public List<ShuttleDTO.ScheduleRow> selectSchedulesByRouteName(String routeName) throws SQLException {
         List<ShuttleDTO.ScheduleRow> list = new ArrayList<>();
         List<String> stationOrder = selectStationsByRouteName(routeName);
 
         String dispatchSql =
-                "SELECT d.dispatch_id, d.turn_number, d.mon, d.tue, d.wed, d.thu, d.fri, d.sat, d.sun, " +
+                "SELECT d.dispatch_id, d.turn_number, d.direction_type, d.mon, d.tue, d.wed, d.thu, d.fri, d.sat, d.sun, " +
                         "       d.allow_student_hall, d.bus_count, d.special_note, " +
                         "       GROUP_CONCAT(CONCAT(dr.name, '(', b.plate_number, ')') ORDER BY db.vehicle_seq SEPARATOR ', ') AS drivers " +
                         "FROM dispatch d " +
@@ -59,6 +77,7 @@ public class ShuttleDAO {
                     ShuttleDTO.ScheduleRow row = new ShuttleDTO.ScheduleRow();
                     row.dispatchId = rsDisp.getInt("dispatch_id");
                     row.turnNumber = rsDisp.getInt("turn_number");
+                    row.directionType = rsDisp.getString("direction_type");
 
                     row.mon = rsDisp.getBoolean("mon");
                     row.tue = rsDisp.getBoolean("tue");
@@ -113,7 +132,134 @@ public class ShuttleDAO {
         return list;
     }
 
-    // 3. 동일 노선 및 겹치는 요일 내 중복 시간대 검사
+    // 3. [신규] 등교(TO_CAMPUS) / 하교(FROM_CAMPUS) 전용 분리 조회
+    public List<ShuttleDTO.DirectionScheduleRow> selectDirectionSchedules(
+            String routeName, String targetDirection, String specificDay) throws SQLException {
+
+        List<ShuttleDTO.DirectionScheduleRow> result = new ArrayList<>();
+
+        String sql =
+                "SELECT d.dispatch_id, d.turn_number, d.direction_type, " +
+                        "       d.mon, d.tue, d.wed, d.thu, d.fri, d.sat, d.sun, " +
+                        "       d.allow_student_hall, d.bus_count, d.special_note, " +
+                        "       MAX(CASE WHEN s.station_name = '아산캠퍼스(출발)' THEN TIME_FORMAT(td.scheduled_time, '%H:%i') END) AS campus_dep, " +
+                        "       MAX(CASE WHEN rs.direction = 'TURNAROUND' THEN s.station_name END) AS turn_station, " +
+                        "       MAX(CASE WHEN rs.direction = 'TURNAROUND' THEN TIME_FORMAT(td.scheduled_time, '%H:%i') END) AS turn_time, " +
+                        "       MAX(CASE WHEN s.station_name = '아산캠퍼스(도착)' THEN TIME_FORMAT(td.scheduled_time, '%H:%i') END) AS campus_arr, " +
+                        "       GROUP_CONCAT(DISTINCT CASE " +
+                        "            WHEN td.stop_status = 'CONDITIONAL' THEN CONCAT(s.station_name, '(', td.min_offset_min, '~', td.max_offset_min, '분)') " +
+                        "            WHEN td.stop_status = 'SCHEDULED' AND rs.direction = 'TO_CAMPUS' AND s.is_campus = 0 THEN CONCAT(s.station_name, '(', TIME_FORMAT(td.scheduled_time, '%H:%i'), ')') " +
+                        "       END ORDER BY rs.stop_order SEPARATOR ', ') AS via_stations, " +
+                        "       IFNULL(GROUP_CONCAT(DISTINCT CONCAT(dr.name, '(', b.plate_number, ')') ORDER BY db.vehicle_seq SEPARATOR ', '), '미배정') AS assigned_info " +
+                        "FROM dispatch d " +
+                        "JOIN route r ON d.route_id = r.route_id " +
+                        "JOIN timetable_detail td ON d.dispatch_id = td.dispatch_id " +
+                        "JOIN station s ON td.station_id = s.station_id " +
+                        "JOIN route_station rs ON rs.route_id = r.route_id AND rs.station_id = s.station_id " +
+                        "LEFT JOIN dispatch_bus db ON d.dispatch_id = db.dispatch_id " +
+                        "LEFT JOIN bus b ON db.bus_id = b.bus_id " +
+                        "LEFT JOIN driver dr ON db.driver_id = dr.driver_id " +
+                        "WHERE r.route_name = ? " +
+                        "GROUP BY d.dispatch_id " +
+                        "ORDER BY d.turn_number ASC, d.dispatch_id ASC";
+
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setString(1, routeName);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    boolean mon = rs.getBoolean("mon");
+                    boolean tue = rs.getBoolean("tue");
+                    boolean wed = rs.getBoolean("wed");
+                    boolean thu = rs.getBoolean("thu");
+                    boolean fri = rs.getBoolean("fri");
+                    boolean sat = rs.getBoolean("sat");
+                    boolean sun = rs.getBoolean("sun");
+
+                    if (specificDay != null && !"전체요일".equals(specificDay)) {
+                        boolean match = switch (specificDay) {
+                            case "월" -> mon;
+                            case "화" -> tue;
+                            case "수" -> wed;
+                            case "목" -> thu;
+                            case "금" -> fri;
+                            case "토" -> sat;
+                            case "일" -> sun;
+                            default -> true;
+                        };
+                        if (!match) continue;
+                    }
+
+                    String dayInfo;
+                    if (sat) dayInfo = "토";
+                    else if (sun) dayInfo = "일";
+                    else if (mon && tue && wed && thu && !fri) dayInfo = "월~목";
+                    else dayInfo = "월~금";
+
+                    int dispId = rs.getInt("dispatch_id");
+                    int turn = rs.getInt("turn_number");
+                    String dirType = rs.getString("direction_type");
+                    boolean hall = rs.getBoolean("allow_student_hall");
+                    int busCount = rs.getInt("bus_count");
+                    String note = rs.getString("special_note");
+                    String campusDep = rs.getString("campus_dep");
+                    String turnStation = rs.getString("turn_station");
+                    String turnTime = rs.getString("turn_time");
+                    String campusArr = rs.getString("campus_arr");
+                    String via = rs.getString("via_stations");
+                    String assigned = rs.getString("assigned_info");
+
+                    // [하교] 캠퍼스 출발 -> 회차역/터미널 도착
+                    if ("FROM_CAMPUS".equals(targetDirection)) {
+                        boolean isFrom = ("FROM_CAMPUS".equals(dirType) || "ROUND_TRIP".equals(dirType)) && campusDep != null;
+                        if (isFrom) {
+                            ShuttleDTO.DirectionScheduleRow row = new ShuttleDTO.DirectionScheduleRow();
+                            row.dispatchId = dispId;
+                            row.dayInfo = dayInfo;
+                            row.turnNumber = turn;
+                            row.directionLabel = "하교";
+                            row.departurePoint = hall ? "아산캠퍼스(공대/학생회관)" : "아산캠퍼스(공대 승강장)";
+                            row.departureTime = campusDep;
+                            row.viaInfo = routeName.startsWith("천안아산역") ? "탕정역 경유" : "-";
+                            row.arrivalPoint = (turnStation != null) ? turnStation.replace("(출발)", "(도착)") : "시내 방면";
+                            row.arrivalTime = (turnTime != null) ? turnTime : "-";
+                            row.allowStudentHall = hall;
+                            row.busCount = busCount;
+                            row.assignedInfo = assigned;
+                            row.specialNote = (note != null) ? note : "";
+                            result.add(row);
+                        }
+                    }
+
+                    // [등교] 외부 정거장/회차역 출발 -> 아산캠퍼스 도착
+                    if ("TO_CAMPUS".equals(targetDirection)) {
+                        boolean isTo = ("TO_CAMPUS".equals(dirType) || "ROUND_TRIP".equals(dirType)) && campusArr != null;
+                        if (isTo) {
+                            ShuttleDTO.DirectionScheduleRow row = new ShuttleDTO.DirectionScheduleRow();
+                            row.dispatchId = dispId;
+                            row.dayInfo = dayInfo;
+                            row.turnNumber = turn;
+                            row.directionLabel = "등교";
+                            row.departurePoint = (turnStation != null && turnTime != null) ? turnStation : "중간 경유지 출발";
+                            row.departureTime = (turnTime != null) ? turnTime : "-";
+                            row.viaInfo = (via != null && !via.isEmpty()) ? via : "직통";
+                            row.arrivalPoint = "아산캠퍼스(도착)";
+                            row.arrivalTime = campusArr;
+                            row.allowStudentHall = false; // 학생회관 승차는 하교 전용
+                            row.busCount = busCount;
+                            row.assignedInfo = assigned;
+                            row.specialNote = (note != null) ? note : "";
+                            result.add(row);
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    // 4. 동일 노선 및 겹치는 요일 내 중복 시간대 검사
     public String findConflictingSchedule(
             String routeName, boolean mon, boolean tue, boolean wed, boolean thu,
             boolean fri, boolean sat, boolean sun,
@@ -160,7 +306,7 @@ public class ShuttleDAO {
         return null;
     }
 
-    // 4. 신규 배차 + 정거장별 상세 시간표 트랜잭션 INSERT (생성된 dispatch_id 반환)
+    // 5. 신규 배차 + 정거장별 상세 시간표 트랜잭션 INSERT (direction_type 자동 판별 포함)
     public int insertNewDispatch(
             String routeName, int turnNumber,
             boolean mon, boolean tue, boolean wed, boolean thu, boolean fri, boolean sat, boolean sun,
@@ -168,9 +314,17 @@ public class ShuttleDAO {
             List<String> stationNames, List<String> statuses, List<String> times,
             List<Integer> minOffsets, List<Integer> maxOffsets) throws SQLException {
 
+        String directionType = "ROUND_TRIP";
+        if (!stationNames.isEmpty() && !statuses.isEmpty()) {
+            boolean hasCampusDep = !"SKIP".equals(statuses.get(0));
+            boolean hasCampusArr = !"SKIP".equals(statuses.get(statuses.size() - 1));
+            if (!hasCampusDep && hasCampusArr) directionType = "TO_CAMPUS";
+            else if (hasCampusDep && !hasCampusArr) directionType = "FROM_CAMPUS";
+        }
+
         String findRouteSql = "SELECT route_id FROM route WHERE route_name = ? LIMIT 1";
-        String insertDispSql = "INSERT INTO dispatch (route_id, turn_number, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String insertDispSql = "INSERT INTO dispatch (route_id, turn_number, direction_type, mon, tue, wed, thu, fri, sat, sun, allow_student_hall, bus_count, special_note) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String findStationSql = "SELECT station_id FROM station WHERE station_name = ? LIMIT 1";
         String insertStationSql = "INSERT INTO station (station_name, is_campus) VALUES (?, ?)";
         String insertDetSql = "INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time, min_offset_min, max_offset_min) " +
@@ -196,16 +350,17 @@ public class ShuttleDAO {
             try (PreparedStatement ps = conn.prepareStatement(insertDispSql, Statement.RETURN_GENERATED_KEYS)) {
                 ps.setInt(1, routeId);
                 ps.setInt(2, turnNumber);
-                ps.setInt(3, mon ? 1 : 0);
-                ps.setInt(4, tue ? 1 : 0);
-                ps.setInt(5, wed ? 1 : 0);
-                ps.setInt(6, thu ? 1 : 0);
-                ps.setInt(7, fri ? 1 : 0);
-                ps.setInt(8, sat ? 1 : 0);
-                ps.setInt(9, sun ? 1 : 0);
-                ps.setInt(10, allowStudentHall ? 1 : 0);
-                ps.setInt(11, busCount);
-                ps.setString(12, (specialNote == null || specialNote.isBlank()) ? null : specialNote);
+                ps.setString(3, directionType);
+                ps.setInt(4, mon ? 1 : 0);
+                ps.setInt(5, tue ? 1 : 0);
+                ps.setInt(6, wed ? 1 : 0);
+                ps.setInt(7, thu ? 1 : 0);
+                ps.setInt(8, fri ? 1 : 0);
+                ps.setInt(9, sat ? 1 : 0);
+                ps.setInt(10, sun ? 1 : 0);
+                ps.setInt(11, allowStudentHall ? 1 : 0);
+                ps.setInt(12, busCount);
+                ps.setString(13, (specialNote == null || specialNote.isBlank()) ? null : specialNote);
                 ps.executeUpdate();
 
                 try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -264,7 +419,7 @@ public class ShuttleDAO {
         }
     }
 
-    // 5. 시간표 회차에 기사 배정 (기사와 1:1 매칭된 전담 버스 자동 연동)
+    // 6. 시간표 회차에 기사 배정 (기사와 1:1 매칭된 전담 버스 자동 연동)
     public void assignDriverToDispatch(int dispatchId, String driverId, int vehicleSeq) throws SQLException {
         String deleteExistingSql = "DELETE FROM dispatch_bus WHERE dispatch_id = ? AND vehicle_seq = ?";
         String findMatchedBusSql = "SELECT bus_id FROM bus WHERE driver_id = ? LIMIT 1";
@@ -316,7 +471,7 @@ public class ShuttleDAO {
         }
     }
 
-    // 6. 시간표 테이블 수정사항 저장
+    // 7. 시간표 테이블 수정사항 저장
     public void updateDispatchMeta(int dispatchId, boolean fri, boolean allowStudentHall, int busCount, String specialNote) throws SQLException {
         String sql = "UPDATE dispatch SET fri = ?, allow_student_hall = ?, bus_count = ?, special_note = ? WHERE dispatch_id = ?";
         try (Connection conn = DBConnectionManager.getConnection();
@@ -354,7 +509,7 @@ public class ShuttleDAO {
         }
     }
 
-    // 7. 배차 삭제 + ID 및 turn_number(회차 순번) 1부터 연속 재정렬
+    // 8. 배차 삭제 + ID 및 turn_number(회차 순번) 1부터 연속 재정렬
     public void deleteDispatch(int dispatchId) throws SQLException {
         String delLogSql = "DELETE ol FROM operation_log ol JOIN dispatch_bus db ON ol.dispatch_bus_id = db.dispatch_bus_id WHERE db.dispatch_id = ?";
         String delBusSql = "DELETE FROM dispatch_bus WHERE dispatch_id = ?";
@@ -457,7 +612,7 @@ public class ShuttleDAO {
         }
     }
 
-    // 8. [1:1 통합] 버스기사 + 전담 버스 목록 전체 조회
+    // 9. [1:1 통합] 버스기사 + 전담 버스 목록 전체 조회
     public List<ShuttleDTO.DriverBusInfo> selectAllDriverBusPairs() throws SQLException {
         List<ShuttleDTO.DriverBusInfo> list = new ArrayList<>();
         String sql = "SELECT d.driver_id, d.password, d.name, d.phone, " +
@@ -484,7 +639,7 @@ public class ShuttleDAO {
         return list;
     }
 
-    // 9. [1:1 통합] 버스기사 + 전담 버스 동시 등록 (트랜잭션)
+    // 10. [1:1 통합] 버스기사 + 전담 버스 동시 등록 (트랜잭션)
     public void insertDriverWithBus(ShuttleDTO.DriverInfo driver, String plateNumber, int capacity) throws SQLException {
         String insertDriverSql = "INSERT INTO driver (driver_id, password, name, phone) VALUES (?, ?, ?, ?)";
         String insertBusSql = "INSERT INTO bus (plate_number, capacity, driver_id) VALUES (?, ?, ?)";
@@ -521,7 +676,7 @@ public class ShuttleDAO {
         }
     }
 
-    // 10. [1:1 통합] 버스기사 + 전담 버스 동시 삭제 (트랜잭션)
+    // 11. [1:1 통합] 버스기사 + 전담 버스 동시 삭제 (트랜잭션)
     public void deleteDriverWithBus(String driverId) throws SQLException {
         String delLogSql = "DELETE ol FROM operation_log ol " +
                 "JOIN dispatch_bus db ON ol.dispatch_bus_id = db.dispatch_bus_id " +
@@ -570,7 +725,6 @@ public class ShuttleDAO {
         }
     }
 
-    // 11. 기존 호환용 기사 단건 조회
     public List<ShuttleDTO.DriverInfo> selectAllDrivers() throws SQLException {
         List<ShuttleDTO.DriverInfo> list = new ArrayList<>();
         String sql = "SELECT driver_id, password, name, phone FROM driver ORDER BY driver_id ASC";
