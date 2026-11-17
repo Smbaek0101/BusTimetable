@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Preview text only: populate post fields and handle back navigation in Java. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/post_detail_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#F3F5FA">
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:fillViewport="true"
+        android:clipToPadding="false"
+        android:scrollbars="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp">
+
+            <LinearLayout
+                android:id="@+id/post_detail_header"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="24dp"
+                android:background="#123E85">
+
+                <ImageButton
+                    android:id="@+id/post_detail_back"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:padding="12dp"
+                    android:translationX="-12dp"
+                    android:src="@drawable/ic_post_detail_back" />
+
+                <TextView
+                    android:id="@+id/post_detail_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:fontFamily="sans-serif"
+                    android:textSize="26sp"
+                    android:textStyle="bold"
+                    android:textColor="#FFFFFF"
+                    android:lineSpacingExtra="4dp"
+                    android:accessibilityHeading="true"
+                    tools:targetApi="p"
+                    tools:text="셔틀버스 운행 변경 안내" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/post_detail_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="20dp"
+                android:layout_marginEnd="20dp"
+                android:layout_marginTop="20dp"
+                android:orientation="vertical"
+                android:padding="20dp"
+                android:background="@drawable/bus_home_card"
+                android:elevation="1dp">
+
+                <TextView
+                    android:id="@+id/post_detail_author"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:background="@drawable/bus_home_login"
+                    android:backgroundTint="#E4EDFF"
+                    android:fontFamily="sans-serif"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:textColor="#123E85"
+                    tools:text="관리자" />
+
+                <TextView
+                    android:id="@+id/post_detail_created_at"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:fontFamily="sans-serif"
+                    android:textSize="12sp"
+                    android:textColor="#758199"
+                    tools:text="2026.11.17 09:00" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="20dp"
+                    android:layout_marginBottom="20dp"
+                    android:background="#E7ECF5"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/post_detail_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif"
+                    android:textSize="16sp"
+                    android:textColor="#202A3A"
+                    android:lineSpacingExtra="6dp"
+                    android:textIsSelectable="true"
+                    tools:text="안녕하세요.\n셔틀버스 운행 시간이 다음과 같이 변경됩니다.\n\n이용 전 시간표를 확인해 주세요.\n자세한 운행 정보는 시간표 화면에서 확인할 수 있습니다." />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

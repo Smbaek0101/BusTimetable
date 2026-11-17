@@ -1,5 +1,7 @@
 package com.example.sunmoonbustimetable;
 
+import android.content.Context;
+import android.content.Intent;
 import android.view.View;
 import android.widget.TextView;
 import android.util.Log;
@@ -132,7 +134,21 @@ public class NoticeEvent {
                 dateFormat.format(new Date(post.getCreatedAt()))
         );
 
+        card.setOnClickListener(view -> showDetail(post));
+
         return card;
+    }
+
+    private void showDetail(Post post) {
+        Context context = postListContainer.getContext();
+
+        Intent intent = new Intent(context, PostDetailActivity.class);
+        intent.putExtra("title", post.getTitle());
+        intent.putExtra("author", post.getAuthor());
+        intent.putExtra("body", post.getBody());
+        intent.putExtra("createdAt", post.getCreatedAt());
+
+        context.startActivity(intent);
     }
 
     private void displayPosts(List<Post> posts) {
