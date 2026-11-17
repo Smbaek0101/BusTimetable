@@ -37,7 +37,6 @@ public class ShuttleAdminService {
                 throw new IllegalArgumentException("조건부 시간 형식이 올바르지 않습니다 (예: 5~10분): " + val);
             }
         } else {
-            // "8:05"처럼 한 자리 시(hour)로 입력한 경우 "08:05"로 자동 보정
             if (val.matches("\\d:\\d{2}")) val = "0" + val;
             if (!val.matches("\\d{2}:\\d{2}(:\\d{2})?")) {
                 throw new IllegalArgumentException("시간 형식이 올바르지 않습니다 (예: 08:30, X, 경유, 5~10분): " + val);
@@ -46,6 +45,11 @@ public class ShuttleAdminService {
             pt.timeStr = (val.length() == 5) ? val + ":00" : val;
         }
         return pt;
+    }
+
+    // 수정 팝업창에 띄울 단건 시간표 전체 상세 데이터 조회
+    public ShuttleDTO.ScheduleRow getScheduleById(int dispatchId) throws SQLException {
+        return dao.selectScheduleById(dispatchId);
     }
 
     // 팝업창에 띄울 노선별 정거장 목록 반환
@@ -72,12 +76,17 @@ public class ShuttleAdminService {
         return maxTurn + 1;
     }
 
-    // 등록된 전체 기사 목록 반환
+    // 등록된 전체 기사 목록 반환 (1:1 연결 차량번호 포함)
     public List<ShuttleDTO.DriverInfo> getAllDrivers() throws SQLException {
         return dao.selectAllDrivers();
     }
 
-    // 기존/신규 시간표 회차에 기사 배정
+    // 아직 버스에 1:1 연결되지 않은 미배정 기사 목록 반환
+    public List<ShuttleDTO.DriverInfo> getUnassignedDrivers() throws SQLException {
+        return dao.selectUnassignedDrivers();
+    }
+
+    // 기존/신규 시간표 회차에 기사 배정 (1:1 연결된 전담 버스도 함께 배정됨)
     public void assignDriver(int dispatchId, String driverId, int vehicleSeq) throws SQLException {
         dao.assignDriverToDispatch(dispatchId, driverId, vehicleSeq);
     }
@@ -91,14 +100,18 @@ public class ShuttleAdminService {
                 stationTimeMap, allowStudentHall, busCount, specialNote, null);
     }
 
-    // 새 창(ScheduleAddDialog)에서 입력한 배차 정보를 중복 검증 후 DB에 저장 + 기사 배정
+    // 신규 시간표 등록 (중복 검증 후 DB INSERT + 기사 배정)
     public void addScheduleDispatch(
             String dayType, String route, int turnNumber, String dayRule,
             Map<String, String> stationTimeMap,
             boolean allowStudentHall, int busCount, String specialNote,
             String driverId) throws SQLException {
 
-        String routeName = resolveRouteName(dayType, route);
+        String effectiveDayType = dayType;
+        if ("토".equals(dayRule)) effectiveDayType = "토요일";
+        else if ("일".equals(dayRule)) effectiveDayType = "일요일";
+
+        String routeName = resolveRouteName(effectiveDayType, route);
 
         boolean mon = false, tue = false, wed = false, thu = false, fri = false, sat = false, sun = false;
         if ("월~금".equals(dayRule)) {
@@ -127,7 +140,6 @@ public class ShuttleAdminService {
             maxOffsets.add(pt.maxOff);
         }
 
-        // 1. 동일 노선 내 중복 시간대 검증
         String conflict = dao.findConflictingSchedule(
                 routeName, mon, tue, wed, thu, fri, sat, sun,
                 stationNames, statuses, times
@@ -138,25 +150,85 @@ public class ShuttleAdminService {
             );
         }
 
-        // 2. 신규 배차 INSERT
         int newDispatchId = dao.insertNewDispatch(
                 routeName, turnNumber, mon, tue, wed, thu, fri, sat, sun,
                 allowStudentHall, busCount, specialNote,
                 stationNames, statuses, times, minOffsets, maxOffsets
         );
 
-        // 3. 선택된 기사가 있으면 즉시 배정
         if (driverId != null && !driverId.isBlank()) {
             dao.assignDriverToDispatch(newDispatchId, driverId, 1);
         }
+    }
+
+    // 기존 시간표 수정 저장 (자기 자신 제외 중복 검증 후 DB UPDATE + 기사 배정)
+    public void updateScheduleDispatch(
+            int dispatchId, String dayType, String route, int turnNumber, String dayRule,
+            Map<String, String> stationTimeMap,
+            boolean allowStudentHall, int busCount, String specialNote,
+            String driverId) throws SQLException {
+
+        String effectiveDayType = dayType;
+        if ("토".equals(dayRule)) effectiveDayType = "토요일";
+        else if ("일".equals(dayRule)) effectiveDayType = "일요일";
+
+        String routeName = resolveRouteName(effectiveDayType, route);
+
+        boolean mon = false, tue = false, wed = false, thu = false, fri = false, sat = false, sun = false;
+        if ("월~금".equals(dayRule)) {
+            mon = tue = wed = thu = fri = true;
+            if ("금(X)".equals(specialNote)) specialNote = "";
+        } else if ("월~목".equals(dayRule)) {
+            mon = tue = wed = thu = true;
+            if (specialNote == null || specialNote.isBlank()) specialNote = "금(X)";
+        } else if ("토".equals(dayRule)) {
+            sat = true;
+        } else if ("일".equals(dayRule)) {
+            sun = true;
+        }
+
+        List<String> stationNames = new ArrayList<>();
+        List<String> statuses = new ArrayList<>();
+        List<String> times = new ArrayList<>();
+        List<Integer> minOffsets = new ArrayList<>();
+        List<Integer> maxOffsets = new ArrayList<>();
+
+        for (Map.Entry<String, String> entry : stationTimeMap.entrySet()) {
+            ParsedTime pt = parseCellInput(entry.getValue());
+            stationNames.add(entry.getKey());
+            statuses.add(pt.status);
+            times.add(pt.timeStr);
+            minOffsets.add(pt.minOff);
+            maxOffsets.add(pt.maxOff);
+        }
+
+        // 자기 자신(dispatchId)을 제외한 다른 배차와 시간대 충돌 검사
+        String conflict = dao.findConflictingScheduleExcludingId(
+                dispatchId, routeName, mon, tue, wed, thu, fri, sat, sun,
+                stationNames, statuses, times
+        );
+        if (conflict != null) {
+            throw new IllegalArgumentException(
+                    "같은 노선에 이미 동일한 시간대의 다른 배차가 존재합니다.\n중복 대상: " + conflict
+            );
+        }
+
+        dao.updateFullDispatch(
+                dispatchId, routeName, turnNumber, mon, tue, wed, thu, fri, sat, sun,
+                allowStudentHall, busCount, specialNote,
+                stationNames, statuses, times, minOffsets, maxOffsets
+        );
+
+        dao.assignDriverToDispatch(dispatchId, driverId, 1);
     }
 
     // GUI 필터값을 DB route_name 접두사로 변환
     public String resolveRouteName(String dayType, String route) {
         String suffix = "평일";
         if (dayType != null) {
-            if (dayType.contains("토") || dayType.contains("주말")) suffix = "토요일";
+            if (dayType.contains("토")) suffix = "토요일";
             else if (dayType.contains("일")) suffix = "일요일";
+            else if (dayType.contains("주말")) suffix = "주말";
         }
 
         String prefix = route;
@@ -170,17 +242,43 @@ public class ShuttleAdminService {
         return prefix + "_" + suffix;
     }
 
-    // 3개 파라미터 호환용
+    // 노선별 도착 정거장(회차역: 하교 종점 / 등교 기점) 인덱스 탐색
+    private int findPivotStationIndex(List<String> stationCols, String route) {
+        for (int i = 0; i < stationCols.size(); i++) {
+            String st = stationCols.get(i).replaceAll("\\s+", "");
+            if (route.contains("온양")) {
+                if (st.contains("온양온천")) return i;
+            } else if (route.contains("천안아산")) {
+                if (st.contains("천안아산") || st.contains("아산역")) return i;
+            } else if (route.contains("천안역")) {
+                if (st.contains("천안역")) return i;
+            } else if (route.contains("터미널")) {
+                if (st.contains("터미널")) return i;
+            }
+        }
+        return stationCols.size() > 1 ? 1 : 0;
+    }
+
+    // 표시 대상 정거장 중 가장 빠른 출발 시각("HH:mm") 추출
+    private String getFirstDepartureInStations(ShuttleDTO.ScheduleRow row, List<String> displayStations) {
+        for (String st : displayStations) {
+            String val = row.stationTimes.get(st);
+            if (val != null && val.matches("\\d{2}:\\d{2}")) {
+                return val;
+            }
+        }
+        return "99:99";
+    }
+
     public void loadScheduleToTable(DefaultTableModel model, String dayType, String route) throws SQLException {
         loadScheduleToTable(model, dayType, route, "전체", "전체요일", "순번순");
     }
 
-    // 4개 파라미터 호환용
     public void loadScheduleToTable(DefaultTableModel model, String dayType, String route, String direction) throws SQLException {
         loadScheduleToTable(model, dayType, route, direction, "전체요일", "순번순");
     }
 
-    // 메인 시간표 로드 (요일 + 노선 + 등/하교 + 특정요일 필터 + 출발시간순/요일별 정렬)
+    // 메인 시간표 로드 (요일 + 노선 + 등교[정거장->학교]/하교[학교->정거장] + 특정요일 필터 + 정렬)
     public void loadScheduleToTable(
             DefaultTableModel model, String dayType, String route,
             String direction, String specificDay, String sortBy) throws SQLException {
@@ -201,18 +299,41 @@ public class ShuttleAdminService {
             return;
         }
 
-        List<String> stationCols = new ArrayList<>(rows.get(0).stationTimes.keySet());
-        String firstStation = stationCols.get(0);
+        List<String> allStationCols = new ArrayList<>(rows.get(0).stationTimes.keySet());
+        int pivotIdx = findPivotStationIndex(allStationCols, route);
 
-        // 1) 등교/하교 및 특정 요일 필터링
+        // 등교: 도착 정거장 -> 학교(아산캠퍼스) / 하교: 학교(아산캠퍼스) -> 도착 정거장
+        List<String> displayStations;
+        if ("등교".equals(direction)) {
+            displayStations = new ArrayList<>(allStationCols.subList(pivotIdx, allStationCols.size()));
+        } else if ("하교".equals(direction)) {
+            displayStations = new ArrayList<>(allStationCols.subList(0, pivotIdx + 1));
+        } else {
+            displayStations = allStationCols;
+        }
+
+        // 1) 등교/하교 운행 여부 및 특정 요일 필터링
         List<ShuttleDTO.ScheduleRow> filtered = new ArrayList<>();
         for (ShuttleDTO.ScheduleRow r : rows) {
-            String campusDepart = r.stationTimes.getOrDefault(firstStation, "X");
-
             if ("하교".equals(direction)) {
-                if ("X".equalsIgnoreCase(campusDepart) || campusDepart.isEmpty()) continue;
+                String campusDepart = r.stationTimes.getOrDefault(allStationCols.get(0), "X").trim();
+                if (campusDepart.isEmpty() || "X".equalsIgnoreCase(campusDepart) || "Χ".equals(campusDepart)) {
+                    continue;
+                }
             } else if ("등교".equals(direction)) {
-                if (!"X".equalsIgnoreCase(campusDepart) && !campusDepart.isEmpty()) continue;
+                String campusArrive = r.stationTimes.getOrDefault(allStationCols.get(allStationCols.size() - 1), "X").trim();
+                if (campusArrive.isEmpty() || "X".equalsIgnoreCase(campusArrive) || "Χ".equals(campusArrive)) {
+                    continue;
+                }
+                boolean hasOriginStop = false;
+                for (int i = pivotIdx; i < allStationCols.size() - 1; i++) {
+                    String val = r.stationTimes.getOrDefault(allStationCols.get(i), "X").trim();
+                    if (!val.isEmpty() && !"X".equalsIgnoreCase(val) && !"Χ".equals(val)) {
+                        hasOriginStop = true;
+                        break;
+                    }
+                }
+                if (!hasOriginStop) continue;
             }
 
             if (specificDay != null && !"전체요일".equals(specificDay)) {
@@ -234,27 +355,31 @@ public class ShuttleAdminService {
         // 2) 정렬 적용 (출발 시간순 / 요일별 / 순번순)
         if ("출발시간순".equals(sortBy)) {
             filtered.sort((a, b) -> {
-                int cmp = a.getFirstDepartureTime().compareTo(b.getFirstDepartureTime());
+                String tA = getFirstDepartureInStations(a, displayStations);
+                String tB = getFirstDepartureInStations(b, displayStations);
+                int cmp = tA.compareTo(tB);
                 return cmp != 0 ? cmp : Integer.compare(a.turnNumber, b.turnNumber);
             });
         } else if ("요일별".equals(sortBy)) {
             filtered.sort((a, b) -> {
                 int cmp = Integer.compare(a.getDaySortRank(), b.getDaySortRank());
                 if (cmp != 0) return cmp;
-                return a.getFirstDepartureTime().compareTo(b.getFirstDepartureTime());
+                return getFirstDepartureInStations(a, displayStations)
+                        .compareTo(getFirstDepartureInStations(b, displayStations));
             });
         } else {
-            filtered.sort(Comparator.comparingInt(r -> r.turnNumber));
+            filtered.sort(Comparator.comparingInt((ShuttleDTO.ScheduleRow r) -> r.turnNumber)
+                    .thenComparingInt(r -> r.dispatchId));
         }
 
         List<String> headers = new ArrayList<>();
         headers.add("ID");
         headers.add("운행요일");
         headers.add("순번");
-        headers.addAll(stationCols);
+        headers.addAll(displayStations);
         headers.add("학생회관승차");
         headers.add("운행대수");
-        headers.add("담당 기사");
+        headers.add("담당 기사 (차량)");
         headers.add("특이사항");
         model.setColumnIdentifiers(headers.toArray());
 
@@ -263,7 +388,7 @@ public class ShuttleAdminService {
             rowData.add(r.dispatchId);
             rowData.add(r.dayInfo);
             rowData.add(r.turnNumber + "회");
-            for (String st : stationCols) {
+            for (String st : displayStations) {
                 rowData.add(r.stationTimes.getOrDefault(st, "X"));
             }
             rowData.add(r.allowStudentHall ? "가능(적색)" : "불가");
@@ -274,45 +399,16 @@ public class ShuttleAdminService {
         }
     }
 
-    // 2. 시간표 테이블 수정 내용 일괄 파싱 및 DB 저장
-    public void saveScheduleFromTable(DefaultTableModel model) throws SQLException {
-        int colCount = model.getColumnCount();
-        if (colCount <= 1 || model.getRowCount() == 0) {
-            throw new IllegalStateException("저장할 시간표 데이터가 없습니다.");
-        }
-
-        for (int r = 0; r < model.getRowCount(); r++) {
-            int dispatchId = Integer.parseInt(model.getValueAt(r, 0).toString());
-            String dayInfo = model.getValueAt(r, 1).toString();
-            boolean fri = dayInfo.contains("금");
-
-            String studentHallStr = model.getValueAt(r, colCount - 4).toString();
-            boolean allowStudentHall = studentHallStr.contains("가능") || "true".equalsIgnoreCase(studentHallStr);
-
-            String busCountStr = model.getValueAt(r, colCount - 3).toString().replaceAll("[^0-9]", "");
-            int busCount = busCountStr.isEmpty() ? 1 : Integer.parseInt(busCountStr);
-
-            String note = model.getValueAt(r, colCount - 1).toString();
-
-            dao.updateDispatchMeta(dispatchId, fri, allowStudentHall, busCount, note);
-
-            for (int c = 3; c <= colCount - 5; c++) {
-                String stationName = model.getColumnName(c);
-                ParsedTime pt = parseCellInput(model.getValueAt(r, c).toString());
-                dao.updateTimetableCell(dispatchId, stationName, pt.status, pt.timeStr, pt.minOff, pt.maxOff);
-            }
-        }
-    }
-
     public void deleteScheduleRow(int dispatchId) throws SQLException {
         dao.deleteDispatch(dispatchId);
     }
 
-    // 3. 기사 관리 연동
+    // 3. 기사 관리 연동 (1:1 배정된 차량번호 포함)
     public void loadDriversToTable(DefaultTableModel model) throws SQLException {
         model.setRowCount(0);
         for (ShuttleDTO.DriverInfo d : dao.selectAllDrivers()) {
-            model.addRow(new Object[]{d.driverId, d.name, d.phone});
+            String plate = (d.assignedPlateNumber != null) ? d.assignedPlateNumber : "미배정";
+            model.addRow(new Object[]{d.driverId, d.name, d.phone, plate});
         }
     }
 
@@ -327,19 +423,29 @@ public class ShuttleAdminService {
         dao.deleteDriver(driverId);
     }
 
-    // 4. 버스 차량 관리 연동
+    // 4. 버스 차량 관리 연동 (1:1 전담 기사 연결)
     public void loadBusesToTable(DefaultTableModel model) throws SQLException {
         model.setRowCount(0);
         for (ShuttleDTO.BusInfo b : dao.selectAllBuses()) {
-            model.addRow(new Object[]{b.busId, b.plateNumber, b.capacity + "명"});
+            String driverDisplay = (b.driverId != null)
+                    ? b.driverId + " (" + b.driverName + ")"
+                    : "미배정";
+            model.addRow(new Object[]{b.busId, b.plateNumber, b.capacity + "명", driverDisplay});
         }
     }
 
-    public void registerBus(String plateNumber, int capacity) throws SQLException {
+    public void registerBus(String plateNumber, int capacity, String driverId) throws SQLException {
         if (plateNumber == null || plateNumber.trim().isEmpty()) {
             throw new IllegalArgumentException("차량번호를 입력하세요.");
         }
-        dao.insertBus(plateNumber.trim(), capacity);
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("좌석 정원은 1명 이상이어야 합니다.");
+        }
+        dao.insertBus(plateNumber.trim(), capacity, driverId);
+    }
+
+    public void assignDriverToBus(int busId, String driverId) throws SQLException {
+        dao.updateBusDriver(busId, driverId);
     }
 
     public void removeBus(int busId) throws SQLException {

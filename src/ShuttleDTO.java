@@ -10,7 +10,8 @@ public class ShuttleDTO {
         public boolean mon, tue, wed, thu, fri, sat, sun; // 요일별 운행 여부
         public int turnNumber;           // 순번 (1, 2, 3...)
         public Map<String, String> stationTimes = new LinkedHashMap<>(); // 정거장명 -> "08:05" / "5~10분" / "경유" / "X"
-        public String driverName;        // 담당 기사명 (2대 운행 시 "김철수 외 1명")
+        public String primaryDriverId;   // 1호차 담당 기사 ID (수정 팝업 초기값 선택용)
+        public String driverName;        // 담당 기사명 및 차량번호 표시
         public boolean allowStudentHall; // 학생회관 승차 가능 여부 (빨간색 표시)
         public int busCount;             // 운행 대수 (노란색 표시: 1 또는 2)
         public String specialNote;       // 운행 특이사항
@@ -40,31 +41,41 @@ public class ShuttleDTO {
         }
     }
 
-    // 2. 버스기사 정보
+    // 2. 버스기사 정보 (1:1 연결된 차량번호 포함)
     public static class DriverInfo {
         public String driverId;
         public String password;
         public String name;
         public String phone;
+        public String assignedPlateNumber; // 1:1 연결된 차량번호 (미연결 시 null)
 
         public DriverInfo(String driverId, String password, String name, String phone) {
+            this(driverId, password, name, phone, null);
+        }
+
+        public DriverInfo(String driverId, String password, String name, String phone, String assignedPlateNumber) {
             this.driverId = driverId;
             this.password = password;
             this.name = name;
             this.phone = phone;
+            this.assignedPlateNumber = assignedPlateNumber;
         }
     }
 
-    // 3. 버스 차량 정보
+    // 3. 버스 차량 정보 (1:1 연결된 전담 기사 정보 포함)
     public static class BusInfo {
         public int busId;
         public String plateNumber;
         public int capacity;
+        public String driverId;   // 전담 기사 ID (미배정 시 null)
+        public String driverName; // 전담 기사 성함 (미배정 시 null)
 
-        public BusInfo(int busId, String plateNumber, int capacity) {
+        public BusInfo(int busId, String plateNumber, int capacity, String driverId, String driverName) {
             this.busId = busId;
             this.plateNumber = plateNumber;
             this.capacity = capacity;
+            this.driverId = driverId;
+            this.driverName = driverName;
         }
     }
 
