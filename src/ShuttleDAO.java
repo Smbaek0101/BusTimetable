@@ -31,7 +31,7 @@ public class ShuttleDAO {
              PreparedStatement pstmt = conn.prepareStatement(dispatchSql);
              PreparedStatement detailStmt = conn.prepareStatement(detailSql)) {
 
-            pstmt.setString(1, routeName+ "%");
+            pstmt.setString(1, routeName + "%");
             try (ResultSet rs = pstmt.executeQuery()) {
                 while (rs.next()) {
                     ShuttleDTO.ScheduleRow row = new ShuttleDTO.ScheduleRow();
@@ -42,10 +42,18 @@ public class ShuttleDAO {
                     row.specialNote = rs.getString("special_note");
                     row.driverName = rs.getString("drivers") != null ? rs.getString("drivers") : "미배정";
 
+                    row.mon = rs.getBoolean("mon");
+                    row.tue = rs.getBoolean("tue");
+                    row.wed = rs.getBoolean("wed");
+                    row.thu = rs.getBoolean("thu");
+                    row.fri = rs.getBoolean("fri");
+                    row.sat = rs.getBoolean("sat");
+                    row.sun = rs.getBoolean("sun");
+
                     // 요일 요약 문자열 생성
-                    if (rs.getBoolean("sat")) row.dayInfo = "토";
-                    else if (rs.getBoolean("sun")) row.dayInfo = "일";
-                    else row.dayInfo = rs.getBoolean("fri") ? "월~금" : "월~목";
+                    if (row.sat) row.dayInfo = "토";
+                    else if (row.sun) row.dayInfo = "일";
+                    else row.dayInfo = row.fri ? "월~금" : "월~목";
 
                     // 정거장별 상세 시각 조회
                     detailStmt.setInt(1, row.dispatchId);
@@ -110,6 +118,7 @@ public class ShuttleDAO {
         }
     }
 
+    // [선택 삭제] 자식 테이블까지 안전하게 일괄 삭제
     public void deleteDispatch(int dispatchId) throws SQLException {
         Connection conn = null;
         try {
@@ -140,6 +149,7 @@ public class ShuttleDAO {
         }
     }
 
+    // [노선별 정거장 목록 조회]
     public List<String> selectStationsByRouteName(String routeName) throws SQLException {
         List<String> stations = new ArrayList<>();
         String sql =
@@ -165,7 +175,56 @@ public class ShuttleDAO {
         return stations;
     }
 
-    public void insertNewDispatch(
+    // [중복 시간대 검사] 동일 노선 & 겹치는 요일에 이미 존재하는 시간대가 있는지 확인
+    public String findConflictingSchedule(
+            String routeName,
+            boolean mon, boolean tue, boolean wed, boolean thu, boolean fri, boolean sat, boolean sun,
+            List<String> stationNames, List<String> statuses, List<String> times) throws SQLException {
+
+        String sql =
+                "SELECT d.turn_number, s.station_name, TIME_FORMAT(td.scheduled_time, '%H:%i') AS hhmm " +
+                        "FROM dispatch d " +
+                        "JOIN route r ON d.route_id = r.route_id " +
+                        "JOIN timetable_detail td ON d.dispatch_id = td.dispatch_id " +
+                        "JOIN station s ON td.station_id = s.station_id " +
+                        "WHERE r.route_name LIKE ? " +
+                        "  AND td.stop_status = 'SCHEDULED' " +
+                        "  AND s.station_name = ? " +
+                        "  AND td.scheduled_time = ? " +
+                        "  AND ((d.mon AND ?) OR (d.tue AND ?) OR (d.wed AND ?) OR (d.thu AND ?) " +
+                        "       OR (d.fri AND ?) OR (d.sat AND ?) OR (d.sun AND ?)) " +
+                        "LIMIT 1";
+
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            for (int i = 0; i < stationNames.size(); i++) {
+                if (!"SCHEDULED".equals(statuses.get(i)) || times.get(i) == null) continue;
+
+                pstmt.setString(1, routeName + "%");
+                pstmt.setString(2, stationNames.get(i));
+                pstmt.setString(3, times.get(i));
+                pstmt.setBoolean(4, mon);
+                pstmt.setBoolean(5, tue);
+                pstmt.setBoolean(6, wed);
+                pstmt.setBoolean(7, thu);
+                pstmt.setBoolean(8, fri);
+                pstmt.setBoolean(9, sat);
+                pstmt.setBoolean(10, sun);
+
+                try (ResultSet rs = pstmt.executeQuery()) {
+                    if (rs.next()) {
+                        return rs.getInt("turn_number") + "회차 (" +
+                                rs.getString("station_name") + " " + rs.getString("hhmm") + ")";
+                    }
+                }
+            }
+        }
+        return null; // 중복 없음
+    }
+
+    // [신규 배차 등록] dispatch + timetable_detail 일괄 INSERT 후 생성된 dispatch_id 반환
+    public int insertNewDispatch(
             String routeName, int turnNumber,
             boolean mon, boolean tue, boolean wed, boolean thu, boolean fri, boolean sat, boolean sun,
             boolean allowStudentHall, int busCount, String specialNote,
@@ -246,6 +305,7 @@ public class ShuttleDAO {
             }
 
             conn.commit(); // 모두 성공 시 커밋
+            return newDispatchId;
         } catch (SQLException e) {
             if (conn != null) conn.rollback();
             throw e;
@@ -253,6 +313,43 @@ public class ShuttleDAO {
             if (conn != null) {
                 conn.setAutoCommit(true);
                 conn.close();
+            }
+        }
+    }
+
+    // [버스기사 배정] 특정 회차(dispatch_id)에 버스기사 배정 또는 해제
+    public void assignDriverToDispatch(int dispatchId, String driverId, int vehicleSeq) throws SQLException {
+        String deleteSql = "DELETE FROM dispatch_bus WHERE dispatch_id = ? AND vehicle_seq = ?";
+        String insertNullBusSql = "INSERT INTO dispatch_bus (dispatch_id, bus_id, driver_id, vehicle_seq) VALUES (?, NULL, ?, ?)";
+        String insertWithBusSql = "INSERT INTO dispatch_bus (dispatch_id, bus_id, driver_id, vehicle_seq) " +
+                "VALUES (?, (SELECT bus_id FROM bus ORDER BY bus_id ASC LIMIT 1), ?, ?)";
+
+        try (Connection conn = DBConnectionManager.getConnection()) {
+            // 1. 기존 호차 배정 삭제
+            try (PreparedStatement psDel = conn.prepareStatement(deleteSql)) {
+                psDel.setInt(1, dispatchId);
+                psDel.setInt(2, vehicleSeq);
+                psDel.executeUpdate();
+            }
+
+            // "미배정" 선택 시 종료
+            if (driverId == null || driverId.trim().isEmpty()) {
+                return;
+            }
+
+            // 2. 새 기사 배정 (bus_id NULL 허용 여부에 따라 자동 처리)
+            try (PreparedStatement psIns = conn.prepareStatement(insertNullBusSql)) {
+                psIns.setInt(1, dispatchId);
+                psIns.setString(2, driverId);
+                psIns.setInt(3, vehicleSeq);
+                psIns.executeUpdate();
+            } catch (SQLException ex) {
+                try (PreparedStatement psInsFallback = conn.prepareStatement(insertWithBusSql)) {
+                    psInsFallback.setInt(1, dispatchId);
+                    psInsFallback.setString(2, driverId);
+                    psInsFallback.setInt(3, vehicleSeq);
+                    psInsFallback.executeUpdate();
+                }
             }
         }
     }

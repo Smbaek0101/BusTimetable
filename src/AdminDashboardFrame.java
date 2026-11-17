@@ -1,7 +1,7 @@
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
-import java.sql.SQLException;
+import java.util.List;
 
 public class AdminDashboardFrame extends JFrame {
 
@@ -13,8 +13,10 @@ public class AdminDashboardFrame extends JFrame {
 
     // 선택된 필터 상태
     private String selectedDayType = "주중";
-    private String selectedRoute = "천안아산역";
-    private String selectedDirection = "전체"; // "전체", "등교", "하교"
+    private String selectedRoute = "천안역";
+    private String selectedDirection = "전체";       // "전체", "등교", "하교"
+    private String selectedSpecificDay = "전체요일"; // 전체요일, 월, 화, 수, 목, 금, 토, 일
+    private String selectedSortBy = "순번순";        // 순번순, 출발시간순, 요일별
 
     // 셔틀 DB 사용 및 관리
     private final ShuttleAdminService adminService = new ShuttleAdminService();
@@ -84,7 +86,7 @@ public class AdminDashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // [화면 1] 시간표 관리 패널 (요일 컬럼 포함 + 4개 노선 경유지 동적 반영)
+    // [화면 1] 시간표 관리 패널
     // =========================================================================
     private JPanel createDbSchedulePanel() {
         JPanel panel = new JPanel(new BorderLayout(10, 10));
@@ -104,12 +106,14 @@ public class AdminDashboardFrame extends JFrame {
         titleBar.add(lblCurrentFilter, BorderLayout.EAST);
         topWrapper.add(titleBar, BorderLayout.NORTH);
 
-        JPanel toolbarPanel = new JPanel(new BorderLayout());
+        // 툴바 영역을 2줄로 분리하여 버튼 겹침 방지
+        JPanel toolbarPanel = new JPanel(new GridLayout(2, 1, 0, 6));
         toolbarPanel.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(1, 0, 1, 0, Color.LIGHT_GRAY),
                 BorderFactory.createEmptyBorder(8, 0, 8, 0)
         ));
 
+        // [1번째 줄] 주중/주말, 전체/등교/하교, 4개 노선 필터 버튼
         JPanel filterButtonsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
 
         JButton btnWeekday = createFilterBtn("주중", true);
@@ -118,16 +122,9 @@ public class AdminDashboardFrame extends JFrame {
         JSeparator sep1 = new JSeparator(SwingConstants.VERTICAL);
         sep1.setPreferredSize(new Dimension(2, 24));
 
-        JButton btnAllDir = createFilterBtn("전체", true);       // <-- 추가 (기본 선택)
-        JButton btnToSchool = createFilterBtn("등교", false);    // <-- true를 false로 변경
+        JButton btnAllDir = createFilterBtn("전체", true);
+        JButton btnToSchool = createFilterBtn("등교", false);
         JButton btnFromSchool = createFilterBtn("하교", false);
-
-        filterButtonsPanel.add(btnWeekday);
-        filterButtonsPanel.add(btnWeekend);
-        filterButtonsPanel.add(sep1);
-        filterButtonsPanel.add(btnAllDir);
-        filterButtonsPanel.add(btnToSchool);
-        filterButtonsPanel.add(btnFromSchool);
 
         JSeparator sep2 = new JSeparator(SwingConstants.VERTICAL);
         sep2.setPreferredSize(new Dimension(2, 24));
@@ -137,30 +134,65 @@ public class AdminDashboardFrame extends JFrame {
         JButton btnRouteTerminal = createFilterBtn("🚌 천안터미널", false);
         JButton btnRouteOnesen = createFilterBtn("🚌 온양온천", false);
 
+        filterButtonsPanel.add(btnWeekday);
+        filterButtonsPanel.add(btnWeekend);
+        filterButtonsPanel.add(sep1);
+        filterButtonsPanel.add(btnAllDir);
+        filterButtonsPanel.add(btnToSchool);
+        filterButtonsPanel.add(btnFromSchool);
         filterButtonsPanel.add(sep2);
         filterButtonsPanel.add(btnRouteCheonan);
         filterButtonsPanel.add(btnRouteAsan);
         filterButtonsPanel.add(btnRouteTerminal);
         filterButtonsPanel.add(btnRouteOnesen);
 
+        // [2번째 줄] 좌측: 요일/정렬 콤보박스 | 우측: 기사 배정, 추가, 저장, 선택 삭제 버튼
+        JPanel secondRowPanel = new JPanel(new BorderLayout());
 
+        JPanel sortFilterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JComboBox<String> cmbDayFilter = new JComboBox<>(new String[]{"전체요일", "월", "화", "수", "목", "금", "토", "일"});
+        JComboBox<String> cmbSortBy = new JComboBox<>(new String[]{"순번순", "출발시간순", "요일별"});
 
-        JPanel actionButtonsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
+        cmbDayFilter.addActionListener(e -> {
+            selectedSpecificDay = (String) cmbDayFilter.getSelectedItem();
+            refreshScheduleTable();
+        });
+        cmbSortBy.addActionListener(e -> {
+            selectedSortBy = (String) cmbSortBy.getSelectedItem();
+            refreshScheduleTable();
+        });
+
+        sortFilterPanel.add(new JLabel("요일 필터:"));
+        sortFilterPanel.add(cmbDayFilter);
+        sortFilterPanel.add(Box.createHorizontalStrut(8));
+        sortFilterPanel.add(new JLabel("정렬 기준:"));
+        sortFilterPanel.add(cmbSortBy);
+
+        JPanel actionButtonsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        JButton btnAssignDriver = new JButton("👤 기사 배정");
         JButton btnAddRow = new JButton("⊕ 추가");
         JButton btnSaveDB = new JButton("💾 저장");
         JButton btnDeleteRow = new JButton("선택 삭제");
+
+        btnAssignDriver.setFont(new Font("맑은 고딕", Font.BOLD, 12));
+        btnAssignDriver.setBackground(new Color(52, 152, 219));
+        btnAssignDriver.setForeground(Color.WHITE);
 
         btnAddRow.setFont(new Font("맑은 고딕", Font.BOLD, 12));
         btnSaveDB.setFont(new Font("맑은 고딕", Font.BOLD, 12));
         btnSaveDB.setBackground(new Color(46, 204, 113));
         btnSaveDB.setForeground(Color.WHITE);
 
+        actionButtonsPanel.add(btnAssignDriver);
         actionButtonsPanel.add(btnAddRow);
         actionButtonsPanel.add(btnSaveDB);
         actionButtonsPanel.add(btnDeleteRow);
 
-        toolbarPanel.add(filterButtonsPanel, BorderLayout.WEST);
-        toolbarPanel.add(actionButtonsPanel, BorderLayout.EAST);
+        secondRowPanel.add(sortFilterPanel, BorderLayout.WEST);
+        secondRowPanel.add(actionButtonsPanel, BorderLayout.EAST);
+
+        toolbarPanel.add(filterButtonsPanel);
+        toolbarPanel.add(secondRowPanel);
         topWrapper.add(toolbarPanel, BorderLayout.CENTER);
 
         panel.add(topWrapper, BorderLayout.NORTH);
@@ -205,7 +237,7 @@ public class AdminDashboardFrame extends JFrame {
             refreshScheduleTable();
         });
 
-        // 4개 노선 버튼 모두 포함
+        // 4개 노선 버튼 이벤트
         JButton[] routeBtns = {btnRouteCheonan, btnRouteAsan, btnRouteTerminal, btnRouteOnesen};
         btnRouteCheonan.addActionListener(e -> {
             selectedRoute = "천안역";
@@ -226,6 +258,61 @@ public class AdminDashboardFrame extends JFrame {
             selectedRoute = "온양온천";
             updateFilterStyle(routeBtns, btnRouteOnesen);
             refreshScheduleTable();
+        });
+
+        // [👤 기사 배정] 버튼 클릭 이벤트 (기존/신규 시간표 모두 가능)
+        btnAssignDriver.addActionListener(e -> {
+            int selectedRow = scheduleTable.getSelectedRow();
+            if (selectedRow == -1 || scheduleTableModel.getColumnCount() <= 1) {
+                JOptionPane.showMessageDialog(this, "기사를 배정할 시간표 행을 먼저 선택하세요.");
+                return;
+            }
+
+            int colCount = scheduleTableModel.getColumnCount();
+            int dispatchId = Integer.parseInt(scheduleTableModel.getValueAt(selectedRow, 0).toString());
+            String turnText = scheduleTableModel.getValueAt(selectedRow, 2).toString();
+            String busCountText = scheduleTableModel.getValueAt(selectedRow, colCount - 3).toString();
+            int busCount = busCountText.contains("2") ? 2 : 1;
+
+            try {
+                List<ShuttleDTO.DriverInfo> drivers = adminService.getAllDrivers();
+                if (drivers.isEmpty()) {
+                    JOptionPane.showMessageDialog(this, "등록된 버스기사가 없습니다. [버스 / 기사 통합 관리] 탭에서 먼저 등록하세요.");
+                    return;
+                }
+
+                JComboBox<String> driverCombo = new JComboBox<>();
+                driverCombo.addItem("미배정 (배정 해제)");
+                for (ShuttleDTO.DriverInfo d : drivers) {
+                    driverCombo.addItem(d.driverId + " - " + d.name + " (" + d.phone + ")");
+                }
+
+                JComboBox<String> seqCombo = new JComboBox<>(busCount == 2 ? new String[]{"1호차", "2호차"} : new String[]{"1호차"});
+
+                JPanel dialogPanel = new JPanel(new GridLayout(3, 2, 8, 8));
+                dialogPanel.add(new JLabel("선택 회차:"));
+                dialogPanel.add(new JLabel(turnText + " (ID: " + dispatchId + ")"));
+                dialogPanel.add(new JLabel("배정 차량 순번:"));
+                dialogPanel.add(seqCombo);
+                dialogPanel.add(new JLabel("담당 버스기사:"));
+                dialogPanel.add(driverCombo);
+
+                int result = JOptionPane.showConfirmDialog(
+                        this, dialogPanel, "버스기사 배정", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE
+                );
+
+                if (result == JOptionPane.OK_OPTION) {
+                    String picked = (String) driverCombo.getSelectedItem();
+                    String driverId = (picked != null && picked.contains(" - ")) ? picked.split(" - ")[0].trim() : null;
+                    int vehicleSeq = seqCombo.getSelectedIndex() + 1;
+
+                    adminService.assignDriver(dispatchId, driverId, vehicleSeq);
+                    JOptionPane.showMessageDialog(this, "기사 배정이 완료되었습니다.");
+                    refreshScheduleTable();
+                }
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "기사 배정 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
+            }
         });
 
         // [⊕ 추가] 버튼: 전용 입력 팝업창(ScheduleAddDialog) 출력
@@ -311,15 +398,19 @@ public class AdminDashboardFrame extends JFrame {
 
     private void refreshScheduleTable() {
         try {
-            adminService.loadScheduleToTable(scheduleTableModel, selectedDayType, selectedRoute, selectedDirection);
-            lblCurrentFilter.setText("[" + selectedDayType + " / " + selectedRoute + " / " + selectedDirection + "] 운행 시간표");
+            adminService.loadScheduleToTable(
+                    scheduleTableModel, selectedDayType, selectedRoute,
+                    selectedDirection, selectedSpecificDay, selectedSortBy
+            );
+            lblCurrentFilter.setText("[" + selectedDayType + " / " + selectedRoute + " / " + selectedDirection +
+                    " / " + selectedSpecificDay + " / " + selectedSortBy + "]");
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, "시간표 로드 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     // =========================================================================
-    // [화면 2] 버스기사 관리 & 버스/노선 정보 관리 통합 탭 (상태 제거 & 2줄 배치)
+    // [화면 2] 버스기사 관리 & 버스/노선 정보 관리 통합 탭
     // =========================================================================
     private JPanel createBusAndDriverPanel() {
         JPanel panel = createBasePanel("■ 버스기사 및 버스/노선 통합 관리");
@@ -329,19 +420,18 @@ public class AdminDashboardFrame extends JFrame {
         driverPanel.setBorder(BorderFactory.createTitledBorder("1. 버스기사 관리 (추가 / 제거)"));
 
         String[] driverCols = {"기사 ID", "이름", "연락처"};
-        DefaultTableModel driverModel = new DefaultTableModel(driverCols, 0); // 컬럼명과 초기 행 개수(0) 지정
+        DefaultTableModel driverModel = new DefaultTableModel(driverCols, 0);
         JTable driverTable = new JTable(driverModel);
         driverTable.setRowHeight(30);
         driverPanel.add(new JScrollPane(driverTable), BorderLayout.CENTER);
 
-// DB에서 기사 목록 불러오기
+        // DB에서 기사 목록 불러오기
         try {
             adminService.loadDriversToTable(driverModel);
         } catch (Exception ex) {
             ex.printStackTrace();
             JOptionPane.showMessageDialog(this, "기사 목록 로드 실패: " + ex.getMessage());
         }
-
 
         JPanel driverBottom = new JPanel(new GridLayout(2, 1, 0, 2));
 
@@ -373,7 +463,7 @@ public class AdminDashboardFrame extends JFrame {
                         txtDriverName.getText(),
                         txtDriverPhone.getText()
                 );
-                adminService.loadDriversToTable(driverModel); // DB에서 다시 불러와 목록 갱신
+                adminService.loadDriversToTable(driverModel);
                 txtDriverId.setText("");
                 txtDriverName.setText("");
                 txtDriverPhone.setText("");
@@ -390,8 +480,8 @@ public class AdminDashboardFrame extends JFrame {
             }
             try {
                 String driverId = driverModel.getValueAt(row, 0).toString();
-                adminService.removeDriver(driverId); // DB에서 삭제
-                adminService.loadDriversToTable(driverModel); // 목록 갱신
+                adminService.removeDriver(driverId);
+                adminService.loadDriversToTable(driverModel);
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "기사 삭제 실패: " + ex.getMessage());
             }
@@ -520,4 +610,3 @@ public class AdminDashboardFrame extends JFrame {
         return panel;
     }
 }
-//hmm

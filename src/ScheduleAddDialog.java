@@ -15,17 +15,18 @@ public class ScheduleAddDialog extends JDialog {
     private final Map<String, JTextField> stationFieldMap = new LinkedHashMap<>();
     private JCheckBox chkStudentHall;
     private JComboBox<String> cmbBusCount;
+    private JComboBox<String> cmbDriver;
     private JTextField txtSpecialNote;
 
     public ScheduleAddDialog(JFrame parent, ShuttleAdminService adminService,
                              String dayType, String route, Runnable onSuccessCallback) {
-        super(parent, "신규 배차 시간표 추가", true); // 모달 창(Modal)
+        super(parent, "신규 배차 시간표 추가", true);
         this.adminService = adminService;
         this.dayType = dayType;
         this.route = route;
         this.onSuccessCallback = onSuccessCallback;
 
-        setSize(480, 560);
+        setSize(480, 600);
         setLocationRelativeTo(parent);
         setLayout(new BorderLayout(10, 10));
 
@@ -121,6 +122,20 @@ public class ScheduleAddDialog extends JDialog {
         formPanel.add(cmbBusCount, gbc);
         row++;
 
+        // 담당 기사 배정
+        gbc.gridx = 0; gbc.gridy = row;
+        formPanel.add(new JLabel("담당 기사 배정:"), gbc);
+        gbc.gridx = 1;
+        cmbDriver = new JComboBox<>();
+        cmbDriver.addItem("미배정");
+        try {
+            for (ShuttleDTO.DriverInfo d : adminService.getAllDrivers()) {
+                cmbDriver.addItem(d.driverId + " - " + d.name);
+            }
+        } catch (Exception ignored) {}
+        formPanel.add(cmbDriver, gbc);
+        row++;
+
         // 특이사항
         gbc.gridx = 0; gbc.gridy = row;
         formPanel.add(new JLabel("운행 특이사항:"), gbc);
@@ -166,8 +181,13 @@ public class ScheduleAddDialog extends JDialog {
             int busCount = cmbBusCount.getSelectedIndex() + 1;
             String note = txtSpecialNote.getText().trim();
 
+            String selectedDriverItem = (String) cmbDriver.getSelectedItem();
+            String driverId = (selectedDriverItem != null && selectedDriverItem.contains(" - "))
+                    ? selectedDriverItem.split(" - ")[0].trim()
+                    : null;
+
             adminService.addScheduleDispatch(dayType, route, turnNumber, dayRule,
-                    stationInputs, allowStudentHall, busCount, note);
+                    stationInputs, allowStudentHall, busCount, note, driverId);
 
             JOptionPane.showMessageDialog(this, "신규 시간표가 성공적으로 등록되었습니다.");
             if (onSuccessCallback != null) onSuccessCallback.run();
