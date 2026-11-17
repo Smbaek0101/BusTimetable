@@ -12,9 +12,9 @@ public class AdminDashboardFrame extends JFrame {
     private JLabel lblCurrentFilter;
 
     // 선택된 필터 상태
-    private String selectedDayType = "주중";       // 주중, 주말
-    private String selectedDirection = "등교";     // 등교, 하교
-    private String selectedRoute = "천안역";       // 천안역, 천안아산역, 천안터미널, 온양온천
+    private String selectedDayType = "주중";
+    private String selectedRoute = "천안아산역";
+    private String selectedDirection = "전체"; // "전체", "등교", "하교"
 
     // 셔틀 DB 사용 및 관리
     private final ShuttleAdminService adminService = new ShuttleAdminService();
@@ -118,8 +118,16 @@ public class AdminDashboardFrame extends JFrame {
         JSeparator sep1 = new JSeparator(SwingConstants.VERTICAL);
         sep1.setPreferredSize(new Dimension(2, 24));
 
-        JButton btnToSchool = createFilterBtn("등교", true);
+        JButton btnAllDir = createFilterBtn("전체", true);       // <-- 추가 (기본 선택)
+        JButton btnToSchool = createFilterBtn("등교", false);    // <-- true를 false로 변경
         JButton btnFromSchool = createFilterBtn("하교", false);
+
+        filterButtonsPanel.add(btnWeekday);
+        filterButtonsPanel.add(btnWeekend);
+        filterButtonsPanel.add(sep1);
+        filterButtonsPanel.add(btnAllDir);
+        filterButtonsPanel.add(btnToSchool);
+        filterButtonsPanel.add(btnFromSchool);
 
         JSeparator sep2 = new JSeparator(SwingConstants.VERTICAL);
         sep2.setPreferredSize(new Dimension(2, 24));
@@ -129,16 +137,13 @@ public class AdminDashboardFrame extends JFrame {
         JButton btnRouteTerminal = createFilterBtn("🚌 천안터미널", false);
         JButton btnRouteOnesen = createFilterBtn("🚌 온양온천", false);
 
-        filterButtonsPanel.add(btnWeekday);
-        filterButtonsPanel.add(btnWeekend);
-        filterButtonsPanel.add(sep1);
-        filterButtonsPanel.add(btnToSchool);
-        filterButtonsPanel.add(btnFromSchool);
         filterButtonsPanel.add(sep2);
         filterButtonsPanel.add(btnRouteCheonan);
         filterButtonsPanel.add(btnRouteAsan);
         filterButtonsPanel.add(btnRouteTerminal);
         filterButtonsPanel.add(btnRouteOnesen);
+
+
 
         JPanel actionButtonsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 5, 0));
         JButton btnAddRow = new JButton("⊕ 추가");
@@ -183,7 +188,12 @@ public class AdminDashboardFrame extends JFrame {
             refreshScheduleTable();
         });
 
-        JButton[] dirBtns = {btnToSchool, btnFromSchool};
+        JButton[] dirBtns = {btnAllDir, btnToSchool, btnFromSchool};
+        btnAllDir.addActionListener(e -> {
+            selectedDirection = "전체";
+            updateFilterStyle(dirBtns, btnAllDir);
+            refreshScheduleTable();
+        });
         btnToSchool.addActionListener(e -> {
             selectedDirection = "등교";
             updateFilterStyle(dirBtns, btnToSchool);
@@ -288,9 +298,8 @@ public class AdminDashboardFrame extends JFrame {
 
     private void refreshScheduleTable() {
         try {
-            // DB에서 실제 시간표를 불러와 테이블에 채움
-            adminService.loadScheduleToTable(scheduleTableModel, selectedDayType, selectedRoute);
-            lblCurrentFilter.setText("[" + selectedDayType + " / " + selectedRoute + "] 운행 시간표 (DB 연동됨)");
+            adminService.loadScheduleToTable(scheduleTableModel, selectedDayType, selectedRoute, selectedDirection);
+            lblCurrentFilter.setText("[" + selectedDayType + " / " + selectedRoute + " / " + selectedDirection + "] 운행 시간표");
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, "시간표 로드 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
         }

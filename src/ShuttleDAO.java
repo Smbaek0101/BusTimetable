@@ -16,7 +16,7 @@ public class ShuttleDAO {
                         "JOIN route r ON d.route_id = r.route_id " +
                         "LEFT JOIN dispatch_bus db ON d.dispatch_id = db.dispatch_id " +
                         "LEFT JOIN driver dr ON db.driver_id = dr.driver_id " +
-                        "WHERE r.route_name = ? " +
+                        "WHERE r.route_name LIKE ? " +
                         "GROUP BY d.dispatch_id " +
                         "ORDER BY d.turn_number ASC";
 
@@ -31,7 +31,7 @@ public class ShuttleDAO {
              PreparedStatement pstmt = conn.prepareStatement(dispatchSql);
              PreparedStatement detailStmt = conn.prepareStatement(detailSql)) {
 
-            pstmt.setString(1, routeName);
+            pstmt.setString(1, routeName+ "%");
             try (ResultSet rs = pstmt.executeQuery()) {
                 while (rs.next()) {
                     ShuttleDTO.ScheduleRow row = new ShuttleDTO.ScheduleRow();

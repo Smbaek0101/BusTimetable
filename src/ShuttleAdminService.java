@@ -8,27 +8,52 @@ import java.util.regex.Pattern;
 public class ShuttleAdminService {
     private final ShuttleDAO dao = new ShuttleDAO();
 
-    // GUI 필터("주중"/"토요일"/"일요일", "천안역" 등)를 DB route_name으로 매핑
+    // GUI 필터값(요일 + 노선)을 DB route_name 접두사로 정확히 변환
     public String resolveRouteName(String dayType, String route) {
+        // 요일 정규화
         String suffix = "평일";
-        if ("토요일".equals(dayType)) suffix = "토요일";
-        else if ("일요일".equals(dayType)) suffix = "일요일";
-        return route + "_" + suffix;
+        if (dayType != null) {
+            if (dayType.contains("토") || dayType.contains("주말")) suffix = "토요일";
+            else if (dayType.contains("일")) suffix = "일요일";
+        }
+
+        // 노선명 정규화 (온양온천 포함)
+        String prefix = route;
+        if (route != null) {
+            if (route.contains("천안아산") || route.contains("탕정")) prefix = "천안아산역";
+            else if (route.contains("온양") || route.contains("아산터미널")) prefix = "온양온천역";
+            else if (route.contains("천안역")) prefix = "천안역";
+            else if (route.contains("터미널")) prefix = "천안터미널";
+        }
+
+        return prefix + "_" + suffix;
     }
 
-    // 1. 시간표 테이블 데이터 로드 (GUI JTable 모델에 바로 꽂아 넣을 수 있도록 구성)
+    // 기존 3개 파라미터 호환용 (direction 기본값 "전체")
     public void loadScheduleToTable(DefaultTableModel model, String dayType, String route) throws SQLException {
+        loadScheduleToTable(model, dayType, route, "전체");
+    }
+
+    // 요일 + 노선 + 등/하교 분리 적용 시간표 로드
+    public void loadScheduleToTable(DefaultTableModel model, String dayType, String route, String direction) throws SQLException {
         model.setRowCount(0);
         String routeName = resolveRouteName(dayType, route);
+
+        // 온양온천역 주말 미운행 안내
+        if (routeName.startsWith("온양온천역") && !routeName.endsWith("평일")) {
+            model.setColumnIdentifiers(new String[]{"운행 안내"});
+            model.addRow(new Object[]{"온양온천역/아산터미널 노선은 평일(월~금)에만 운행하며 주말에는 운행하지 않습니다."});
+            return;
+        }
+
         List<ShuttleDTO.ScheduleRow> rows = dao.selectSchedulesByRouteName(routeName);
 
         if (rows.isEmpty()) {
             model.setColumnIdentifiers(new String[]{"안내"});
-            model.addRow(new Object[]{"해당 조건의 운행 시간표가 없습니다."});
+            model.addRow(new Object[]{"[" + routeName + "] 조건의 운행 시간표가 DB에 없습니다."});
             return;
         }
 
-        // 첫 번째 행의 정거장 목록을 기준으로 동적 컬럼 헤더 구성
         List<String> stationCols = new ArrayList<>(rows.get(0).stationTimes.keySet());
         List<String> headers = new ArrayList<>();
         headers.add("ID");
@@ -42,7 +67,23 @@ public class ShuttleAdminService {
 
         model.setColumnIdentifiers(headers.toArray());
 
+        // 첫 번째 정거장(아산캠퍼스 출발)과 마지막 정거장(아산캠퍼스 도착) 키 추출
+        String firstStation = stationCols.get(0);
+        String lastStation = stationCols.get(stationCols.size() - 1);
+
         for (ShuttleDTO.ScheduleRow r : rows) {
+            String campusDepart = r.stationTimes.getOrDefault(firstStation, "X");
+            String campusArrive = r.stationTimes.getOrDefault(lastStation, "X");
+
+            // 등교 / 하교 필터링 로직
+            if ("하교".equals(direction)) {
+                // 캠퍼스에서 출발하는 회차만 표시 (등교 전용 'X' 제외)
+                if ("X".equalsIgnoreCase(campusDepart) || campusDepart.isEmpty()) continue;
+            } else if ("등교".equals(direction)) {
+                // 캠퍼스 출발이 'X'인 순수 등교 전용 회차만 표시
+                if (!"X".equalsIgnoreCase(campusDepart) && !campusDepart.isEmpty()) continue;
+            }
+
             List<Object> rowData = new ArrayList<>();
             rowData.add(r.dispatchId);
             rowData.add(r.dayInfo);
