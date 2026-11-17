@@ -228,43 +228,56 @@ public class AdminDashboardFrame extends JFrame {
             refreshScheduleTable();
         });
 
-        // [⊕ 추가] 버튼: 요일 컬럼 포함 구조에 맞춰 행 추가
+        // [⊕ 추가] 버튼: 전용 입력 팝업창(ScheduleAddDialog) 출력
         btnAddRow.addActionListener(e -> {
-            int colCount = scheduleTableModel.getColumnCount();
-            Object[] newRow = new Object[colCount];
-            newRow[0] = selectedDayType.equals("주중") ? "월" : "토"; // 요일 기본값
-            newRow[1] = (scheduleTableModel.getRowCount() + 1) + "회";
-            for (int i = 2; i < colCount - 2; i++) {
-                newRow[i] = "00:00";
+            if (selectedRoute.contains("온양") && !"주중".equals(selectedDayType)) {
+                JOptionPane.showMessageDialog(this, "온양온천역 노선은 주중(평일)에만 추가할 수 있습니다.");
+                return;
             }
-            newRow[colCount - 2] = "미배정";
-            newRow[colCount - 1] = "";
-            scheduleTableModel.addRow(newRow);
+            ScheduleAddDialog dialog = new ScheduleAddDialog(
+                    this, adminService, selectedDayType, selectedRoute, this::refreshScheduleTable
+            );
+            dialog.setVisible(true);
         });
 
+        // [선택 삭제] 버튼: 선택한 행의 dispatch_id를 DB에서 영구 삭제
         btnDeleteRow.addActionListener(e -> {
-            int row = scheduleTable.getSelectedRow();
-            if (row != -1) {
-                int dispatchId = Integer.parseInt(scheduleTableModel.getValueAt(row, 0).toString());
+            int selectedRow = scheduleTable.getSelectedRow();
+            if (selectedRow == -1 || scheduleTableModel.getColumnCount() <= 1) {
+                JOptionPane.showMessageDialog(this, "삭제할 시간표 행을 먼저 선택하세요.");
+                return;
+            }
+
+            int dispatchId = Integer.parseInt(scheduleTableModel.getValueAt(selectedRow, 0).toString());
+            String turnText = scheduleTableModel.getValueAt(selectedRow, 2).toString();
+
+            int confirm = JOptionPane.showConfirmDialog(
+                    this,
+                    "선택한 [" + turnText + " (ID: " + dispatchId + ")] 시간표를 DB에서 삭제하시겠습니까?",
+                    "삭제 확인",
+                    JOptionPane.YES_NO_OPTION
+            );
+
+            if (confirm == JOptionPane.YES_OPTION) {
                 try {
                     adminService.deleteScheduleRow(dispatchId);
-                } catch (SQLException ex) {
-                    throw new RuntimeException(ex);
+                    JOptionPane.showMessageDialog(this, "삭제되었습니다.");
+                    refreshScheduleTable();
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "삭제 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
                 }
-                refreshScheduleTable();
             }
         });
 
+        // [💾 저장] 버튼: 표에서 직접 수정한 셀 내용을 DB에 일괄 반영
         btnSaveDB.addActionListener(e -> {
             try {
-                // 현재 셀을 입력 중인 상태(커서 깜빡임)라면 입력 확정 처리
                 if (scheduleTable.isEditing()) {
                     scheduleTable.getCellEditor().stopCellEditing();
                 }
-                // 테이블 전체 내용을 파싱해 DB에 UPDATE
                 adminService.saveScheduleFromTable(scheduleTableModel);
-                JOptionPane.showMessageDialog(this, "DB에 성공적으로 저장되었습니다.");
-                refreshScheduleTable(); // 저장된 최신 상태로 화면 갱신
+                JOptionPane.showMessageDialog(this, "수정된 시간표가 DB에 저장되었습니다.");
+                refreshScheduleTable();
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "저장 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
             }

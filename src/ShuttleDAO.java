@@ -111,11 +111,149 @@ public class ShuttleDAO {
     }
 
     public void deleteDispatch(int dispatchId) throws SQLException {
-        String sql = "DELETE FROM dispatch WHERE dispatch_id = ?";
+        Connection conn = null;
+        try {
+            conn = DBConnectionManager.getConnection();
+            conn.setAutoCommit(false);
+
+            try (PreparedStatement ps1 = conn.prepareStatement("DELETE FROM timetable_detail WHERE dispatch_id = ?");
+                 PreparedStatement ps2 = conn.prepareStatement("DELETE FROM dispatch_bus WHERE dispatch_id = ?");
+                 PreparedStatement ps3 = conn.prepareStatement("DELETE FROM dispatch WHERE dispatch_id = ?")) {
+                ps1.setInt(1, dispatchId);
+                ps1.executeUpdate();
+
+                ps2.setInt(1, dispatchId);
+                ps2.executeUpdate();
+
+                ps3.setInt(1, dispatchId);
+                ps3.executeUpdate();
+            }
+            conn.commit();
+        } catch (SQLException e) {
+            if (conn != null) conn.rollback();
+            throw e;
+        } finally {
+            if (conn != null) {
+                conn.setAutoCommit(true);
+                conn.close();
+            }
+        }
+    }
+
+    public List<String> selectStationsByRouteName(String routeName) throws SQLException {
+        List<String> stations = new ArrayList<>();
+        String sql =
+                "SELECT s.station_name " +
+                        "FROM timetable_detail td " +
+                        "JOIN station s ON td.station_id = s.station_id " +
+                        "WHERE td.dispatch_id = (" +
+                        "    SELECT d.dispatch_id FROM dispatch d " +
+                        "    JOIN route r ON d.route_id = r.route_id " +
+                        "    WHERE r.route_name LIKE ? ORDER BY d.turn_number ASC LIMIT 1" +
+                        ") " +
+                        "ORDER BY td.detail_id ASC";
+
         try (Connection conn = DBConnectionManager.getConnection();
              PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            pstmt.setInt(1, dispatchId);
-            pstmt.executeUpdate();
+            pstmt.setString(1, routeName + "%");
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    stations.add(rs.getString("station_name"));
+                }
+            }
+        }
+        return stations;
+    }
+
+    public void insertNewDispatch(
+            String routeName, int turnNumber,
+            boolean mon, boolean tue, boolean wed, boolean thu, boolean fri, boolean sat, boolean sun,
+            boolean allowStudentHall, int busCount, String specialNote,
+            List<String> stationNames, List<String> statuses, List<String> times,
+            List<Integer> minOffsets, List<Integer> maxOffsets) throws SQLException {
+
+        String findRouteSql = "SELECT route_id FROM route WHERE route_name LIKE ? LIMIT 1";
+        String insertDispatchSql =
+                "INSERT INTO dispatch (route_id, turn_number, mon, tue, wed, thu, fri, sat, sun, " +
+                        "                      allow_student_hall, bus_count, special_note) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String findStationSql = "SELECT station_id FROM station WHERE station_name = ? LIMIT 1";
+        String insertDetailSql =
+                "INSERT INTO timetable_detail (dispatch_id, station_id, stop_status, scheduled_time, min_offset_min, max_offset_min) " +
+                        "VALUES (?, ?, ?, ?, ?, ?)";
+
+        Connection conn = null;
+        try {
+            conn = DBConnectionManager.getConnection();
+            conn.setAutoCommit(false); // 트랜잭션 시작
+
+            // 1. route_id 조회
+            int routeId;
+            try (PreparedStatement psRoute = conn.prepareStatement(findRouteSql)) {
+                psRoute.setString(1, routeName + "%");
+                try (ResultSet rs = psRoute.executeQuery()) {
+                    if (!rs.next()) throw new SQLException("DB에서 노선을 찾을 수 없습니다: " + routeName);
+                    routeId = rs.getInt("route_id");
+                }
+            }
+
+            // 2. dispatch 테이블 INSERT 후 생성된 dispatch_id 획득
+            int newDispatchId;
+            try (PreparedStatement psDisp = conn.prepareStatement(insertDispatchSql, Statement.RETURN_GENERATED_KEYS)) {
+                psDisp.setInt(1, routeId);
+                psDisp.setInt(2, turnNumber);
+                psDisp.setBoolean(3, mon);
+                psDisp.setBoolean(4, tue);
+                psDisp.setBoolean(5, wed);
+                psDisp.setBoolean(6, thu);
+                psDisp.setBoolean(7, fri);
+                psDisp.setBoolean(8, sat);
+                psDisp.setBoolean(9, sun);
+                psDisp.setBoolean(10, allowStudentHall);
+                psDisp.setInt(11, busCount);
+                psDisp.setString(12, specialNote);
+                psDisp.executeUpdate();
+
+                try (ResultSet keys = psDisp.getGeneratedKeys()) {
+                    if (!keys.next()) throw new SQLException("배차 ID 생성 실패");
+                    newDispatchId = keys.getInt(1);
+                }
+            }
+
+            // 3. 정거장별 timetable_detail INSERT
+            try (PreparedStatement psSt = conn.prepareStatement(findStationSql);
+                 PreparedStatement psDet = conn.prepareStatement(insertDetailSql)) {
+
+                for (int i = 0; i < stationNames.size(); i++) {
+                    psSt.setString(1, stationNames.get(i));
+                    int stationId;
+                    try (ResultSet rsSt = psSt.executeQuery()) {
+                        if (!rsSt.next()) throw new SQLException("정거장을 찾을 수 없습니다: " + stationNames.get(i));
+                        stationId = rsSt.getInt("station_id");
+                    }
+
+                    psDet.setInt(1, newDispatchId);
+                    psDet.setInt(2, stationId);
+                    psDet.setString(3, statuses.get(i));
+                    psDet.setString(4, times.get(i));
+                    if (minOffsets.get(i) != null) psDet.setInt(5, minOffsets.get(i));
+                    else psDet.setNull(5, Types.INTEGER);
+                    if (maxOffsets.get(i) != null) psDet.setInt(6, maxOffsets.get(i));
+                    else psDet.setNull(6, Types.INTEGER);
+                    psDet.addBatch();
+                }
+                psDet.executeBatch();
+            }
+
+            conn.commit(); // 모두 성공 시 커밋
+        } catch (SQLException e) {
+            if (conn != null) conn.rollback();
+            throw e;
+        } finally {
+            if (conn != null) {
+                conn.setAutoCommit(true);
+                conn.close();
+            }
         }
     }
 

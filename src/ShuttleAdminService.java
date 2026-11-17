@@ -8,6 +8,109 @@ import java.util.regex.Pattern;
 public class ShuttleAdminService {
     private final ShuttleDAO dao = new ShuttleDAO();
 
+    // 시간 입력값("08:05", "8:05", "X", "경유", "5~10분") 파싱용 내부 클래스
+    private static class ParsedTime {
+        String status;
+        String timeStr;
+        Integer minOff;
+        Integer maxOff;
+    }
+
+    private ParsedTime parseCellInput(String raw) {
+        ParsedTime pt = new ParsedTime();
+        String val = (raw == null) ? "" : raw.trim();
+        Pattern condPattern = Pattern.compile("(\\d+)~(\\d+)");
+
+        if (val.isEmpty() || "X".equalsIgnoreCase(val) || "Χ".equals(val)) {
+            pt.status = "SKIP";
+        } else if ("경유".equals(val)) {
+            pt.status = "PASS_THROUGH";
+        } else if (val.contains("~")) {
+            Matcher m = condPattern.matcher(val);
+            if (m.find()) {
+                pt.status = "CONDITIONAL";
+                pt.minOff = Integer.parseInt(m.group(1));
+                pt.maxOff = Integer.parseInt(m.group(2));
+            } else {
+                throw new IllegalArgumentException("조건부 시간 형식이 올바르지 않습니다 (예: 5~10분): " + val);
+            }
+        } else {
+            // "8:05"처럼 한 자리 시(hour)로 입력한 경우 "08:05"로 자동 보정
+            if (val.matches("\\d:\\d{2}")) val = "0" + val;
+            if (!val.matches("\\d{2}:\\d{2}(:\\d{2})?")) {
+                throw new IllegalArgumentException("시간 형식이 올바르지 않습니다 (예: 08:30, X, 경유, 5~10분): " + val);
+            }
+            pt.status = "SCHEDULED";
+            pt.timeStr = (val.length() == 5) ? val + ":00" : val;
+        }
+        return pt;
+    }
+
+    // 팝업창에 띄울 노선별 정거장 목록 반환
+    public List<String> getStationsForRoute(String dayType, String route) throws SQLException {
+        String routeName = resolveRouteName(dayType, route);
+        List<String> stations = dao.selectStationsByRouteName(routeName);
+        if (stations.isEmpty()) {
+            // DB에 아직 데이터가 1건도 없을 때를 대비한 기본 정거장 목록
+            if (route.contains("천안아산")) return List.of("아산캠퍼스(출발)", "천안아산역(출발)", "아산캠퍼스(도착)");
+            if (route.contains("천안역")) return List.of("아산캠퍼스(출발)", "천안역(출발)", "하이렉스파 건너편", "용암마을", "아산캠퍼스(도착)");
+            if (route.contains("터미널")) return List.of("아산캠퍼스(출발)", "천안터미널", "두정동 맥도날드", "홈마트 에브리데이", "서울대정병원", "아산캠퍼스(도착)");
+            if (route.contains("온양")) return List.of("아산캠퍼스(출발)", "주은아파트", "온양온천역", "아산터미널", "권곡초", "아산캠퍼스(도착)");
+        }
+        return stations;
+    }
+
+    // 다음 회차 번호 자동 계산 (예: 기존 33회까지 있으면 34 반환)
+    public int getNextTurnNumber(String dayType, String route) throws SQLException {
+        String routeName = resolveRouteName(dayType, route);
+        List<ShuttleDTO.ScheduleRow> rows = dao.selectSchedulesByRouteName(routeName);
+        int maxTurn = 0;
+        for (ShuttleDTO.ScheduleRow r : rows) {
+            if (r.turnNumber > maxTurn) maxTurn = r.turnNumber;
+        }
+        return maxTurn + 1;
+    }
+
+    // 새 창(ScheduleAddDialog)에서 입력한 배차 정보를 DB에 저장
+    public void addScheduleDispatch(
+            String dayType, String route, int turnNumber, String dayRule,
+            java.util.Map<String, String> stationTimeMap,
+            boolean allowStudentHall, int busCount, String specialNote) throws SQLException {
+
+        String routeName = resolveRouteName(dayType, route);
+
+        boolean mon = false, tue = false, wed = false, thu = false, fri = false, sat = false, sun = false;
+        if ("월~금".equals(dayRule)) {
+            mon = tue = wed = thu = fri = true;
+        } else if ("월~목".equals(dayRule)) {
+            mon = tue = wed = thu = true;
+            if (specialNote == null || specialNote.isBlank()) specialNote = "금(X)";
+        } else if ("토".equals(dayRule)) {
+            sat = true;
+        } else if ("일".equals(dayRule)) {
+            sun = true;
+        }
+
+        List<String> stationNames = new ArrayList<>();
+        List<String> statuses = new ArrayList<>();
+        List<String> times = new ArrayList<>();
+        List<Integer> minOffsets = new ArrayList<>();
+        List<Integer> maxOffsets = new ArrayList<>();
+
+        for (java.util.Map.Entry<String, String> entry : stationTimeMap.entrySet()) {
+            ParsedTime pt = parseCellInput(entry.getValue());
+            stationNames.add(entry.getKey());
+            statuses.add(pt.status);
+            times.add(pt.timeStr);
+            minOffsets.add(pt.minOff);
+            maxOffsets.add(pt.maxOff);
+        }
+
+        dao.insertNewDispatch(routeName, turnNumber, mon, tue, wed, thu, fri, sat, sun,
+                allowStudentHall, busCount, specialNote,
+                stationNames, statuses, times, minOffsets, maxOffsets);
+    }
+
     // GUI 필터값(요일 + 노선)을 DB route_name 접두사로 정확히 변환
     public String resolveRouteName(String dayType, String route) {
         // 요일 정규화
@@ -102,7 +205,9 @@ public class ShuttleAdminService {
     // 2. 시간표 테이블 수정 내용 일괄 파싱 및 DB 저장
     public void saveScheduleFromTable(DefaultTableModel model) throws SQLException {
         int colCount = model.getColumnCount();
-        Pattern condPattern = Pattern.compile("(\\d+)~(\\d+)");
+        if (colCount <= 1 || model.getRowCount() == 0) {
+            throw new IllegalStateException("저장할 시간표 데이터가 없습니다.");
+        }
 
         for (int r = 0; r < model.getRowCount(); r++) {
             int dispatchId = Integer.parseInt(model.getValueAt(r, 0).toString());
@@ -119,25 +224,10 @@ public class ShuttleAdminService {
 
             dao.updateDispatchMeta(dispatchId, fri, allowStudentHall, busCount, note);
 
-            // 정거장 컬럼(인덱스 3 ~ colCount-5) 순회 파싱
             for (int c = 3; c <= colCount - 5; c++) {
                 String stationName = model.getColumnName(c);
-                String cellVal = model.getValueAt(r, c).toString().trim();
-
-                if ("X".equalsIgnoreCase(cellVal) || cellVal.isEmpty()) {
-                    dao.updateTimetableCell(dispatchId, stationName, "SKIP", null, null, null);
-                } else if ("경유".equals(cellVal)) {
-                    dao.updateTimetableCell(dispatchId, stationName, "PASS_THROUGH", null, null, null);
-                } else if (cellVal.contains("~")) {
-                    Matcher m = condPattern.matcher(cellVal);
-                    if (m.find()) {
-                        dao.updateTimetableCell(dispatchId, stationName, "CONDITIONAL", null,
-                                Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
-                    }
-                } else {
-                    String formattedTime = cellVal.length() == 5 ? cellVal + ":00" : cellVal;
-                    dao.updateTimetableCell(dispatchId, stationName, "SCHEDULED", formattedTime, null, null);
-                }
+                ParsedTime pt = parseCellInput(model.getValueAt(r, c).toString());
+                dao.updateTimetableCell(dispatchId, stationName, pt.status, pt.timeStr, pt.minOff, pt.maxOff);
             }
         }
     }
