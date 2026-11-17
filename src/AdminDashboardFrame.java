@@ -11,6 +11,8 @@ public class AdminDashboardFrame extends JFrame {
 
     private DefaultTableModel scheduleTableModel;
     private DefaultTableModel driverBusTableModel;
+    private DefaultTableModel boardTableModel;
+    private List<ShuttleDTO.PostInfo> boardPosts = new java.util.ArrayList<>();
     private JLabel lblCurrentFilter;
     private JLabel lblRoutePath;
 
@@ -73,7 +75,10 @@ public class AdminDashboardFrame extends JFrame {
             refreshDriverBusTable();
             cardLayout.show(mainContentPanel, "BUS_DRIVER");
         });
-        btnBoard.addActionListener(e -> cardLayout.show(mainContentPanel, "BOARD"));
+        btnBoard.addActionListener(e -> {
+            refreshBoardTable();
+            cardLayout.show(mainContentPanel, "BOARD");
+        });
         btnNotice.addActionListener(e -> cardLayout.show(mainContentPanel, "NOTICE"));
     }
 
@@ -213,7 +218,17 @@ public class AdminDashboardFrame extends JFrame {
 
         panel.add(topWrapper, BorderLayout.NORTH);
 
-        scheduleTableModel = new DefaultTableModel();
+        scheduleTableModel = new DefaultTableModel() {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                if (getColumnCount() <= 1) return false;                       // 안내 메시지 행
+                String fourth = getColumnName(3);
+                if ("등교 운행노선".equals(fourth) || "하교 운행노선".equals(fourth)) return false; // 필터 보기는 조회 전용
+                String name = getColumnName(column);
+                // ID·순번·담당기사는 직접 수정 시 저장 로직이 깨지므로 잠금 (기사는 [기사 배정] 버튼 사용)
+                return !("ID".equals(name) || "순번".equals(name) || "담당 기사 (전담차량)".equals(name));
+            }
+        };
         JTable scheduleTable = new JTable(scheduleTableModel);
         scheduleTable.setRowHeight(35);
         scheduleTable.getTableHeader().setFont(new Font("맑은 고딕", Font.BOLD, 13));
@@ -310,8 +325,8 @@ public class AdminDashboardFrame extends JFrame {
             int colCount = scheduleTableModel.getColumnCount();
             int dispatchId = Integer.parseInt(scheduleTableModel.getValueAt(selectedRow, 0).toString());
             String turnText = scheduleTableModel.getValueAt(selectedRow, 2).toString();
-            String busCountText = scheduleTableModel.getValueAt(selectedRow, colCount - 3).toString();
-            int busCount = busCountText.contains("2") ? 2 : 1;
+            String busCountText = scheduleTableModel.getValueAt(selectedRow, colCount - 3).toString().replaceAll("[^0-9]", "");
+            int busCount = busCountText.isEmpty() ? 1 : Math.max(1, Integer.parseInt(busCountText));
 
             try {
                 List<ShuttleDTO.DriverBusInfo> pairs = adminService.getAllDriverBusPairs();
@@ -327,7 +342,9 @@ public class AdminDashboardFrame extends JFrame {
                     driverCombo.addItem(item.driverId + " - " + item.name + " [" + plate + "]");
                 }
 
-                JComboBox<String> seqCombo = new JComboBox<>(busCount == 2 ? new String[]{"1호차", "2호차"} : new String[]{"1호차"});
+                String[] seqItems = new String[busCount];
+                for (int i = 0; i < busCount; i++) seqItems[i] = (i + 1) + "호차";
+                JComboBox<String> seqCombo = new JComboBox<>(seqItems);
 
                 JPanel dialogPanel = new JPanel(new GridLayout(3, 2, 8, 8));
                 dialogPanel.add(new JLabel("선택 회차:"));
@@ -563,38 +580,97 @@ public class AdminDashboardFrame extends JFrame {
         }
     }
 
+    // 게시글 관리: 하드코딩 더미 데이터 → board_post 테이블 연동 (목록/상세/삭제)
     private JPanel createBoardPanel() {
         JPanel panel = createBasePanel("■ 게시글 관리");
-        String[] cols = {"Num", "Title", "Author", "Date"};
-        Object[][] data = {
-                {"1", "천안터미널 등교 시간표 문의", "학생A", "2026-11-14"},
-                {"2", "분실물 습득 안내", "김기사", "2026-11-15"}
+        String[] cols = {"번호", "분류", "제목", "작성자", "작성일"};
+        boardTableModel = new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
         };
-        JTable table = new JTable(new DefaultTableModel(data, cols));
+        JTable table = new JTable(boardTableModel);
         table.setRowHeight(30);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         JTextArea detailArea = new JTextArea("게시글을 선택하면 상세 내용이 표시됩니다.");
         detailArea.setBorder(BorderFactory.createTitledBorder("상세 내용"));
         detailArea.setEditable(false);
+        detailArea.setLineWrap(true);
+        detailArea.setWrapStyleWord(true);
+
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) return;
+            int row = table.getSelectedRow();
+            if (row < 0 || row >= boardPosts.size()) {
+                detailArea.setText("게시글을 선택하면 상세 내용이 표시됩니다.");
+                return;
+            }
+            ShuttleDTO.PostInfo p = boardPosts.get(row);
+            detailArea.setText("[" + ShuttleAdminService.toCategoryLabel(p.category) + "] " + p.title + "\n"
+                    + "작성자: " + p.authorName + "   작성일: " + p.createdAt + "\n\n" + p.content);
+            detailArea.setCaretPosition(0);
+        });
 
         JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, new JScrollPane(table), new JScrollPane(detailArea));
         splitPane.setDividerLocation(500);
         panel.add(splitPane, BorderLayout.CENTER);
 
         JPanel bottomPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-        bottomPanel.add(new JButton("선택 게시글 삭제"));
+        JButton btnRefresh = new JButton("새로고침");
+        JButton btnDelete = new JButton("선택 게시글 삭제");
+        bottomPanel.add(btnRefresh);
+        bottomPanel.add(btnDelete);
         panel.add(bottomPanel, BorderLayout.SOUTH);
+
+        btnRefresh.addActionListener(e -> refreshBoardTable());
+        btnDelete.addActionListener(e -> {
+            int row = table.getSelectedRow();
+            if (row < 0 || row >= boardPosts.size()) {
+                JOptionPane.showMessageDialog(this, "삭제할 게시글을 먼저 선택하세요.");
+                return;
+            }
+            ShuttleDTO.PostInfo p = boardPosts.get(row);
+            int confirm = JOptionPane.showConfirmDialog(this,
+                    "[" + p.title + "] 게시글을 삭제하시겠습니까?", "게시글 삭제 확인", JOptionPane.YES_NO_OPTION);
+            if (confirm == JOptionPane.YES_OPTION) {
+                try {
+                    adminService.removePost(p.postId);
+                    refreshBoardTable();
+                    JOptionPane.showMessageDialog(this, "게시글이 삭제되었습니다.");
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(this, "삭제 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        });
+
+        refreshBoardTable();
         return panel;
     }
 
+    private void refreshBoardTable() {
+        if (boardTableModel == null) return;
+        try {
+            boardPosts = adminService.loadPostsToTable(boardTableModel);
+        } catch (Exception ex) {
+            boardPosts = new java.util.ArrayList<>();
+            JOptionPane.showMessageDialog(this, "게시글 목록 로드 실패: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    // 학생 공지: 버튼만 있고 동작하지 않던 화면 → notice 테이블 연동 (즉시 등록 / 예약 등록)
     private JPanel createNoticeTimerPanel() {
         JPanel panel = createBasePanel("■ 학생 위주 공지 및 타이머 예약 발송");
         JPanel centerForm = new JPanel(new BorderLayout(10, 10));
         JPanel titleRow = new JPanel(new BorderLayout(5, 5));
         titleRow.add(new JLabel("공지 제목: "), BorderLayout.WEST);
-        titleRow.add(new JTextField(), BorderLayout.CENTER);
+        JTextField txtTitle = new JTextField();
+        titleRow.add(txtTitle, BorderLayout.CENTER);
 
         JTextArea contentArea = new JTextArea();
         contentArea.setBorder(BorderFactory.createTitledBorder("공지 내용 입력"));
+        contentArea.setLineWrap(true);
+        contentArea.setWrapStyleWord(true);
 
         centerForm.add(titleRow, BorderLayout.NORTH);
         centerForm.add(new JScrollPane(contentArea), BorderLayout.CENTER);
@@ -603,12 +679,43 @@ public class AdminDashboardFrame extends JFrame {
         JPanel timerPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         JCheckBox chkTimer = new JCheckBox("예약 발송 활성화");
         JTextField txtTime = new JTextField("08:00", 6);
+        JButton btnNow = new JButton("즉시 공지 등록");
+        JButton btnReserve = new JButton("예약 등록");
+        txtTime.setEnabled(false);
+        btnReserve.setEnabled(false);
+        chkTimer.addActionListener(e -> {
+            txtTime.setEnabled(chkTimer.isSelected());
+            btnReserve.setEnabled(chkTimer.isSelected());
+        });
+
         timerPanel.add(chkTimer);
         timerPanel.add(new JLabel("발송 시간(HH:mm):"));
         timerPanel.add(txtTime);
-        timerPanel.add(new JButton("즉시 공지 등록"));
-        timerPanel.add(new JButton("예약 등록"));
+        timerPanel.add(btnNow);
+        timerPanel.add(btnReserve);
         panel.add(timerPanel, BorderLayout.SOUTH);
+
+        btnNow.addActionListener(e -> {
+            try {
+                adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), false, null);
+                JOptionPane.showMessageDialog(this, "공지가 즉시 등록되었습니다.");
+                txtTitle.setText("");
+                contentArea.setText("");
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "공지 등록 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        btnReserve.addActionListener(e -> {
+            try {
+                String time = txtTime.getText().trim();
+                adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), true, time);
+                JOptionPane.showMessageDialog(this, "공지가 " + time + " 예약 발송으로 등록되었습니다.");
+                txtTitle.setText("");
+                contentArea.setText("");
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "예약 등록 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
+            }
+        });
         return panel;
     }
 

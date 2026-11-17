@@ -423,7 +423,9 @@ public class ShuttleDAO {
     public void assignDriverToDispatch(int dispatchId, String driverId, int vehicleSeq) throws SQLException {
         String deleteExistingSql = "DELETE FROM dispatch_bus WHERE dispatch_id = ? AND vehicle_seq = ?";
         String findMatchedBusSql = "SELECT bus_id FROM bus WHERE driver_id = ? LIMIT 1";
-        String insertSql = "INSERT INTO dispatch_bus (dispatch_id, bus_id, driver_id, vehicle_seq) VALUES (?, ?, ?, ?)";
+        String dupDriverSql = "SELECT vehicle_seq FROM dispatch_bus WHERE dispatch_id = ? AND driver_id = ? AND vehicle_seq <> ? LIMIT 1";
+        String dispatchDaysSql = "SELECT mon, tue, wed, thu, fri, sat, sun FROM dispatch WHERE dispatch_id = ?";
+        String insertSql = "INSERT INTO dispatch_bus (dispatch_id, bus_id, driver_id, vehicle_seq, active_days) VALUES (?, ?, ?, ?, ?)";
 
         Connection conn = null;
         try {
@@ -450,11 +452,40 @@ public class ShuttleDAO {
                     throw new SQLException("해당 기사(" + driverId + ")와 1:1 매칭된 전담 버스가 없습니다.");
                 }
 
+                try (PreparedStatement psDup = conn.prepareStatement(dupDriverSql)) {
+                    psDup.setInt(1, dispatchId);
+                    psDup.setString(2, driverId);
+                    psDup.setInt(3, vehicleSeq);
+                    try (ResultSet rs = psDup.executeQuery()) {
+                        if (rs.next()) {
+                            throw new SQLException("해당 기사(" + driverId + ")는 이미 이 회차의 " + rs.getInt(1) + "호차에 배정되어 있습니다.");
+                        }
+                    }
+                }
+
+                // 배차의 운행 요일을 그대로 active_days 로 저장 (주말 배차에 MON~FRI 가 들어가던 문제 수정)
+                String activeDays = "MON,TUE,WED,THU,FRI";
+                try (PreparedStatement psDays = conn.prepareStatement(dispatchDaysSql)) {
+                    psDays.setInt(1, dispatchId);
+                    try (ResultSet rs = psDays.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new SQLException("배차(ID: " + dispatchId + ")가 존재하지 않습니다.");
+                        }
+                        String[] cols = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"};
+                        List<String> days = new ArrayList<>();
+                        for (String c : cols) {
+                            if (rs.getBoolean(c)) days.add(c.toUpperCase());
+                        }
+                        if (!days.isEmpty()) activeDays = String.join(",", days);
+                    }
+                }
+
                 try (PreparedStatement psIns = conn.prepareStatement(insertSql)) {
                     psIns.setInt(1, dispatchId);
                     psIns.setInt(2, busId);
                     psIns.setString(3, driverId);
                     psIns.setInt(4, vehicleSeq);
+                    psIns.setString(5, activeDays);
                     psIns.executeUpdate();
                 }
             }
@@ -481,6 +512,17 @@ public class ShuttleDAO {
             pstmt.setInt(3, busCount);
             pstmt.setString(4, (specialNote == null || specialNote.trim().isEmpty()) ? null : specialNote.trim());
             pstmt.setInt(5, dispatchId);
+            pstmt.executeUpdate();
+        }
+    }
+
+    // 셀 수정으로 캠퍼스 출발/도착 운행 여부가 바뀌면 direction_type 도 함께 맞춤
+    public void updateDirectionType(int dispatchId, String directionType) throws SQLException {
+        String sql = "UPDATE dispatch SET direction_type = ? WHERE dispatch_id = ?";
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setString(1, directionType);
+            pstmt.setInt(2, dispatchId);
             pstmt.executeUpdate();
         }
     }
@@ -521,13 +563,27 @@ public class ShuttleDAO {
         String updateDetIdSql = "UPDATE timetable_detail SET dispatch_id = ? WHERE dispatch_id = ?";
         String updateBusIdSql = "UPDATE dispatch_bus SET dispatch_id = ? WHERE dispatch_id = ?";
 
-        String selectByRouteSql = "SELECT dispatch_id FROM dispatch WHERE route_id = ? ORDER BY dispatch_id ASC";
+        // 기존 순번 순서를 유지한 채 1부터 다시 매김 (dispatch_id 순으로 하면 중간 회차로 추가한 배차가 맨 뒤로 밀림)
+        String selectByRouteSql = "SELECT dispatch_id FROM dispatch WHERE route_id = ? ORDER BY turn_number ASC, dispatch_id ASC";
         String updateTurnSql = "UPDATE dispatch SET turn_number = ? WHERE dispatch_id = ?";
+        String findRouteSql = "SELECT route_id FROM dispatch WHERE dispatch_id = ?";
 
         Connection conn = null;
+        int nextAi = 1;
         try {
             conn = DBConnectionManager.getConnection();
             conn.setAutoCommit(false);
+
+            int deletedRouteId = -1;
+            try (PreparedStatement ps = conn.prepareStatement(findRouteSql)) {
+                ps.setInt(1, dispatchId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) deletedRouteId = rs.getInt(1);
+                }
+            }
+            if (deletedRouteId == -1) {
+                throw new SQLException("삭제할 배차(ID: " + dispatchId + ")가 존재하지 않습니다. 화면을 새로고침해 주세요.");
+            }
 
             try (PreparedStatement ps1 = conn.prepareStatement(delLogSql);
                  PreparedStatement ps2 = conn.prepareStatement(delBusSql);
@@ -540,12 +596,10 @@ public class ShuttleDAO {
             }
 
             List<Integer> oldIds = new ArrayList<>();
-            List<Integer> routeIds = new ArrayList<>();
             try (PreparedStatement ps = conn.prepareStatement(selectAllDispSql);
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     oldIds.add(rs.getInt("dispatch_id"));
-                    routeIds.add(rs.getInt("route_id"));
                 }
             }
 
@@ -568,34 +622,29 @@ public class ShuttleDAO {
                 }
             }
 
-            List<Integer> distinctRoutes = new ArrayList<>();
-            for (int rId : routeIds) {
-                if (!distinctRoutes.contains(rId)) distinctRoutes.add(rId);
+            // 삭제된 배차가 속한 노선만 순번 재정렬 (다른 노선 순번은 건드리지 않음)
+            List<Integer> orderedIds = new ArrayList<>();
+            try (PreparedStatement psSelRoute = conn.prepareStatement(selectByRouteSql)) {
+                psSelRoute.setInt(1, deletedRouteId);
+                try (ResultSet rs = psSelRoute.executeQuery()) {
+                    while (rs.next()) orderedIds.add(rs.getInt("dispatch_id"));
+                }
             }
-
-            try (PreparedStatement psSelRoute = conn.prepareStatement(selectByRouteSql);
-                 PreparedStatement psUpdTurn = conn.prepareStatement(updateTurnSql)) {
-                for (int rId : distinctRoutes) {
-                    psSelRoute.setInt(1, rId);
-                    try (ResultSet rs = psSelRoute.executeQuery()) {
-                        int turn = 1;
-                        while (rs.next()) {
-                            int dId = rs.getInt("dispatch_id");
-                            psUpdTurn.setInt(1, turn++);
-                            psUpdTurn.setInt(2, dId);
-                            psUpdTurn.executeUpdate();
-                        }
-                    }
+            try (PreparedStatement psUpdTurn = conn.prepareStatement(updateTurnSql)) {
+                int turn = 1;
+                for (int dId : orderedIds) {
+                    psUpdTurn.setInt(1, turn++);
+                    psUpdTurn.setInt(2, dId);
+                    psUpdTurn.executeUpdate();
                 }
             }
 
-            int nextAi = oldIds.size() + 1;
             try (Statement st = conn.createStatement()) {
-                st.execute("ALTER TABLE dispatch AUTO_INCREMENT = " + nextAi);
                 st.execute("SET FOREIGN_KEY_CHECKS = 1");
             }
 
             conn.commit();
+            nextAi = oldIds.size() + 1;
         } catch (SQLException e) {
             if (conn != null) {
                 try (Statement st = conn.createStatement()) {
@@ -609,6 +658,12 @@ public class ShuttleDAO {
                 conn.setAutoCommit(true);
                 conn.close();
             }
+        }
+
+        // ALTER TABLE 은 MySQL 에서 암묵적 COMMIT 을 일으키므로 트랜잭션 커밋 이후에 별도로 실행
+        try (Connection c2 = DBConnectionManager.getConnection();
+             Statement st = c2.createStatement()) {
+            st.execute("ALTER TABLE dispatch AUTO_INCREMENT = " + nextAi);
         }
     }
 

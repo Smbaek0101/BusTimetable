@@ -53,26 +53,24 @@ public class ScheduleAddDialog extends JDialog {
 
         int row = 0;
 
-        int nextTurn = 1;
-        try {
-            nextTurn = adminService.getNextTurnNumber(dayType, route);
-        } catch (Exception ignored) {}
+        if ("주말".equals(dayType)) {
+            cmbDayRule = new JComboBox<>(new String[]{"토", "일"});
+        } else {
+            cmbDayRule = new JComboBox<>(new String[]{"월~금", "월~목"});
+        }
 
         gbc.gridx = 0; gbc.gridy = row; gbc.weightx = 0.35;
         formPanel.add(new JLabel("회차 순번:"), gbc);
         gbc.gridx = 1; gbc.weightx = 0.65;
-        spnTurnNumber = new JSpinner(new SpinnerNumberModel(nextTurn, 1, 200, 1));
+        spnTurnNumber = new JSpinner(new SpinnerNumberModel(fetchNextTurn(), 1, 200, 1));
         formPanel.add(spnTurnNumber, gbc);
         row++;
 
         gbc.gridx = 0; gbc.gridy = row;
         formPanel.add(new JLabel("운행 요일:"), gbc);
         gbc.gridx = 1;
-        if ("주말".equals(dayType)) {
-            cmbDayRule = new JComboBox<>(new String[]{"토", "일"});
-        } else {
-            cmbDayRule = new JComboBox<>(new String[]{"월~금", "월~목"});
-        }
+        // 토요일/일요일은 서로 다른 노선이므로 선택이 바뀌면 해당 노선 기준으로 다음 순번 재계산
+        cmbDayRule.addActionListener(e -> spnTurnNumber.setValue(fetchNextTurn()));
         formPanel.add(cmbDayRule, gbc);
         row++;
 
@@ -159,6 +157,14 @@ public class ScheduleAddDialog extends JDialog {
         btnPanel.add(btnSave);
         btnPanel.add(btnCancel);
         add(btnPanel, BorderLayout.SOUTH);
+    }
+
+    private int fetchNextTurn() {
+        try {
+            return adminService.getNextTurnNumber(dayType, route, (String) cmbDayRule.getSelectedItem());
+        } catch (Exception ex) {
+            return 1;
+        }
     }
 
     private void handleSave() {

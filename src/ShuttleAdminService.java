@@ -1,5 +1,8 @@
 import javax.swing.table.DefaultTableModel;
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
+import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -32,6 +35,9 @@ public class ShuttleAdminService {
                 pt.status = "CONDITIONAL";
                 pt.minOff = Integer.parseInt(m.group(1));
                 pt.maxOff = Integer.parseInt(m.group(2));
+                if (pt.minOff > pt.maxOff) {
+                    throw new IllegalArgumentException("조건부 시간의 최소값이 최대값보다 큽니다 (예: 5~10분): " + val);
+                }
             } else {
                 throw new IllegalArgumentException("조건부 시간 형식이 올바르지 않습니다 (예: 5~10분): " + val);
             }
@@ -40,8 +46,14 @@ public class ShuttleAdminService {
             if (!val.matches("\\d{2}:\\d{2}(:\\d{2})?")) {
                 throw new IllegalArgumentException("시간 형식이 올바르지 않습니다 (예: 08:30, X, 경유, 5~10분): " + val);
             }
+            String full = (val.length() == 5) ? val + ":00" : val;
+            try {
+                LocalTime.parse(full);
+            } catch (DateTimeParseException e) {
+                throw new IllegalArgumentException("존재하지 않는 시각입니다 (00:00~23:59): " + val);
+            }
             pt.status = "SCHEDULED";
-            pt.timeStr = (val.length() == 5) ? val + ":00" : val;
+            pt.timeStr = full;
         }
         return pt;
     }
@@ -56,6 +68,14 @@ public class ShuttleAdminService {
             if (route.contains("온양")) return List.of("아산캠퍼스(출발)", "주은아파트 버스정류장", "온양온천역", "아산터미널", "권곡초 버스정류장", "아산캠퍼스(도착)");
         }
         return stations;
+    }
+
+    // 주말 다이얼로그에서 "토"/"일" 선택값에 맞는 노선의 다음 순번 조회
+    public int getNextTurnNumber(String dayType, String route, String dayRule) throws SQLException {
+        String effective = dayType;
+        if ("토".equals(dayRule)) effective = "토요일";
+        else if ("일".equals(dayRule)) effective = "일요일";
+        return getNextTurnNumber(effective, route);
     }
 
     public int getNextTurnNumber(String dayType, String route) throws SQLException {
@@ -127,6 +147,15 @@ public class ShuttleAdminService {
             maxOffsets.add(pt.maxOff);
         }
 
+        if (!statuses.contains("SCHEDULED")) {
+            throw new IllegalArgumentException("최소 한 개 정거장에는 정시(예: 08:30)를 입력해야 합니다.");
+        }
+        if (!statuses.isEmpty()
+                && "SKIP".equals(statuses.get(0))
+                && "SKIP".equals(statuses.get(statuses.size() - 1))) {
+            throw new IllegalArgumentException("아산캠퍼스(출발)과 아산캠퍼스(도착)이 모두 X입니다. 등교 또는 하교 중 하나는 운행해야 합니다.");
+        }
+
         String conflict = dao.findConflictingSchedule(
                 routeName, mon, tue, wed, thu, fri, sat, sun,
                 stationNames, statuses, times
@@ -157,11 +186,12 @@ public class ShuttleAdminService {
         return route;
     }
 
+    // 주의: "토요일"·"평일"에도 '일' 글자가 들어 있으므로 토/주말/평일을 먼저 판별해야 함
     public String resolveRouteName(String dayType, String route) {
         String suffix = "평일";
         if (dayType != null) {
-            if (dayType.contains("일")) suffix = "일요일";
-            else if (dayType.contains("토") || dayType.contains("주말")) suffix = "토요일";
+            if (dayType.contains("토") || dayType.contains("주말")) suffix = "토요일";
+            else if (dayType.equals("일") || dayType.contains("일요일")) suffix = "일요일";
         }
         return getRoutePrefix(route) + "_" + suffix;
     }
@@ -175,7 +205,7 @@ public class ShuttleAdminService {
             names.add(prefix + "_일요일");
         } else if (dayType != null && dayType.contains("토")) {
             names.add(prefix + "_토요일");
-        } else if (dayType != null && dayType.contains("일")) {
+        } else if (dayType != null && (dayType.equals("일") || dayType.contains("일요일"))) {
             names.add(prefix + "_일요일");
         } else {
             names.add(prefix + "_평일");
@@ -382,6 +412,18 @@ public class ShuttleAdminService {
             throw new IllegalStateException("등교/하교 필터 보기 상태에서는 셀 직접 수정 저장이 제한됩니다. [전체] 탭에서 수정 후 저장해 주세요.");
         }
 
+        // 1차: 전체 셀 형식 검증 (중간에 잘못된 셀이 있으면 아무것도 저장하지 않음)
+        for (int r = 0; r < model.getRowCount(); r++) {
+            for (int c = 3; c <= colCount - 5; c++) {
+                try {
+                    parseCellInput(String.valueOf(model.getValueAt(r, c)));
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException((r + 1) + "번째 행 [" + model.getColumnName(c) + "] " + e.getMessage());
+                }
+            }
+        }
+
+        // 2차: 실제 저장
         for (int r = 0; r < model.getRowCount(); r++) {
             int dispatchId = Integer.parseInt(model.getValueAt(r, 0).toString());
             String dayInfo = model.getValueAt(r, 1).toString();
@@ -391,16 +433,25 @@ public class ShuttleAdminService {
             boolean allowStudentHall = studentHallStr.contains("가능") || "true".equalsIgnoreCase(studentHallStr);
 
             String busCountStr = model.getValueAt(r, colCount - 3).toString().replaceAll("[^0-9]", "");
-            int busCount = busCountStr.isEmpty() ? 1 : Integer.parseInt(busCountStr);
+            int busCount = busCountStr.isEmpty() ? 1 : Math.max(1, Integer.parseInt(busCountStr));
 
             String note = model.getValueAt(r, colCount - 1).toString();
 
             dao.updateDispatchMeta(dispatchId, fri, allowStudentHall, busCount, note);
 
+            Boolean hasCampusDep = null, hasCampusArr = null;
             for (int c = 3; c <= colCount - 5; c++) {
                 String stationName = model.getColumnName(c);
                 ParsedTime pt = parseCellInput(model.getValueAt(r, c).toString());
                 dao.updateTimetableCell(dispatchId, stationName, pt.status, pt.timeStr, pt.minOff, pt.maxOff);
+                if ("아산캠퍼스(출발)".equals(stationName)) hasCampusDep = !"SKIP".equals(pt.status);
+                if ("아산캠퍼스(도착)".equals(stationName)) hasCampusArr = !"SKIP".equals(pt.status);
+            }
+            if (hasCampusDep != null && hasCampusArr != null) {
+                String dirType = "ROUND_TRIP";
+                if (!hasCampusDep && hasCampusArr) dirType = "TO_CAMPUS";
+                else if (hasCampusDep && !hasCampusArr) dirType = "FROM_CAMPUS";
+                dao.updateDirectionType(dispatchId, dirType);
             }
         }
     }
@@ -441,7 +492,16 @@ public class ShuttleAdminService {
         ShuttleDTO.DriverInfo driver = new ShuttleDTO.DriverInfo(
                 driverId.trim(), pw, name.trim(), phone.trim()
         );
-        dao.insertDriverWithBus(driver, plateNumber.trim(), capacity);
+        if (driver.driverId.length() > 30) throw new IllegalArgumentException("기사 ID는 30자 이내로 입력하세요.");
+        if (driver.name.length() > 50) throw new IllegalArgumentException("기사 성함은 50자 이내로 입력하세요.");
+        if (driver.phone.length() > 20) throw new IllegalArgumentException("연락처는 20자 이내로 입력하세요.");
+        if (plateNumber.trim().length() > 20) throw new IllegalArgumentException("차량번호는 20자 이내로 입력하세요.");
+
+        try {
+            dao.insertDriverWithBus(driver, plateNumber.trim(), capacity);
+        } catch (SQLIntegrityConstraintViolationException e) {
+            throw new IllegalArgumentException("이미 등록된 기사 ID 또는 차량번호입니다. (" + driver.driverId + " / " + plateNumber.trim() + ")");
+        }
     }
 
     public void removeDriverAndBus(String driverId) throws SQLException {
@@ -455,9 +515,18 @@ public class ShuttleAdminService {
         model.setRowCount(0);
         List<ShuttleDTO.PostInfo> posts = dao.selectAllPosts();
         for (ShuttleDTO.PostInfo p : posts) {
-            model.addRow(new Object[]{p.postId, p.title, p.authorName, p.createdAt});
+            model.addRow(new Object[]{p.postId, toCategoryLabel(p.category), p.title, p.authorName, p.createdAt});
         }
         return posts;
+    }
+
+    public static String toCategoryLabel(String category) {
+        if (category == null) return "기타";
+        return switch (category) {
+            case "INQUIRY" -> "문의";
+            case "LOST_ITEM" -> "분실물";
+            default -> "기타";
+        };
     }
 
     public void removePost(int postId) throws SQLException {
@@ -468,6 +537,23 @@ public class ShuttleAdminService {
         if (title == null || title.trim().isEmpty() || content == null || content.trim().isEmpty()) {
             throw new IllegalArgumentException("공지 제목과 내용을 모두 입력하세요.");
         }
-        dao.insertNotice(title.trim(), content.trim(), isScheduled, timeHHmm);
+        if (title.trim().length() > 200) {
+            throw new IllegalArgumentException("공지 제목은 200자 이내로 입력하세요.");
+        }
+        String time = null;
+        if (isScheduled) {
+            time = (timeHHmm == null) ? "" : timeHHmm.trim();
+            if (time.matches("\\d:\\d{2}")) time = "0" + time;
+            boolean valid = time.matches("\\d{2}:\\d{2}");
+            if (valid) {
+                try {
+                    LocalTime.parse(time);
+                } catch (DateTimeParseException e) {
+                    valid = false;
+                }
+            }
+            if (!valid) throw new IllegalArgumentException("예약 발송 시간을 HH:mm 형식(00:00~23:59)으로 입력하세요. 입력값: " + timeHHmm);
+        }
+        dao.insertNotice(title.trim(), content.trim(), isScheduled, time);
     }
 }
