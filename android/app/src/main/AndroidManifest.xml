@@ -27,6 +27,11 @@
             android:windowSoftInputMode="adjustResize">
         </activity>
         <activity
+            android:name=".PostDetailActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize">
+        </activity>
+        <activity
             android:name=".DriverActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
