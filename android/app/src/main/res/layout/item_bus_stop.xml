@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:baselineAligned="false"
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/bus_stop_row"
+    android:minHeight="52dp"
+    android:paddingStart="3dp"
+    android:paddingEnd="8dp">
+
+    <FrameLayout
+        android:layout_width="32dp"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:gravity="center_horizontal">
+
+            <View
+                android:layout_width="2dp"
+                android:layout_height="0dp"
+                android:id="@+id/bus_stop_line_before"
+                android:layout_weight="1"
+                android:background="@color/tab_selected" />
+
+            <View
+                android:layout_width="2dp"
+                android:layout_height="0dp"
+                android:id="@+id/bus_stop_line_after"
+                android:layout_weight="1"
+                android:background="@color/tab_selected" />
+        </LinearLayout>
+
+        <ImageView
+            android:layout_width="13dp"
+            android:layout_height="13dp"
+            android:id="@+id/bus_stop_marker"
+            android:layout_gravity="center"
+            android:background="@drawable/bus_stop_marker"
+            android:importantForAccessibility="no" />
+
+        <ImageView
+            android:id="@+id/bus_stop_recent_marker"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:padding="6dp"
+            android:background="@drawable/bus_stop_marker_recent"
+            android:src="@drawable/ic_bus_stop_vehicle"
+            android:importantForAccessibility="no"
+            android:visibility="invisible" />
+    </FrameLayout>
+
+    <TextView
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:textSize="15sp"
+        android:textColor="#202A3A"
+        android:layout_weight="1"
+        android:id="@+id/bus_stop_name"
+        android:layout_marginStart="6dp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="12sp"
+        android:textColor="@color/tab_selected"
+        android:id="@+id/bus_stop_status"
+        android:layout_marginStart="8dp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+</LinearLayout>

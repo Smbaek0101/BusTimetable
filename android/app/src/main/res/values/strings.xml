@@ -13,7 +13,40 @@
     <string name="home_next_bus">다음 버스 </string>
     <string name="home_remaining_seats">남은 좌석</string>
     <string name="home_timetable">오늘 시간표</string>
-    <string name="home_seat_progress_description">잔여 좌석 비율</string>
+    <string name="home_seat_progress_description">탑승 인원 비율</string>
+    <string name="bus_route_cheonan">천안역</string>
+    <string name="bus_route_cheonan_asan">천안아산역</string>
+    <string name="bus_route_cheonan_terminal">천안터미널</string>
+    <string name="bus_route_onyang">온양온천</string>
+
+    <!-- 버스 상세 -->
+    <string name="bus_detail_title">버스 상세</string>
+    <string name="bus_detail_back">뒤로 가기</string>
+    <string name="bus_detail_stops">정류장</string>
+    <string name="bus_detail_recent_stop">최근 도착</string>
+    <string name="bus_detail_next_stop">다음 정류장</string>
+
+    <!-- 버스 정보 표시 -->
+    <string name="bus_schedule_source">기본 시간표 · 실시간 정보 미연결</string>
+    <string name="bus_refresh_countdown">자동 갱신까지 %1$d초</string>
+    <string name="bus_refresh_loading">조회 중…</string>
+    <string name="bus_last_checked">마지막 조회 %1$s</string>
+    <string name="bus_schedule_error">버스 정보를 불러오지 못했습니다.</string>
+    <string name="bus_no_trips_today">오늘 운행 없음</string>
+    <string name="bus_no_departures_left">오늘 남은 출발 없음</string>
+    <string name="bus_trip_not_found">운행을 찾을 수 없습니다.</string>
+    <string name="bus_trip_direction">%1$s → %2$s</string>
+    <string name="bus_departure_minutes">%1$d분 후 출발</string>
+    <string name="bus_departing_now">곧 출발</string>
+    <string name="bus_planned_departure">예정 출발 %1$s</string>
+    <string name="bus_seats_unknown">좌석 정보 없음</string>
+    <string name="bus_full">만석</string>
+    <string name="bus_seats_count">%1$d석</string>
+    <string name="bus_total_seats">/ %1$d석</string>
+    <string name="bus_remaining_seats">잔여 %1$d석</string>
+    <string name="bus_occupancy">탑승 %1$d명 / 정원 %2$d명</string>
+    <string name="bus_vehicle_unknown">차량 정보 없음</string>
+    <string name="bus_arrival_unknown">최근 도착 정보 없음</string>
 
     <!-- 공지&분실물 -->
     <string name="notice_title">공지사항·분실물</string>
@@ -35,4 +68,63 @@
     <string name="login_password_hint">비밀번호</string>
     <string name="login_submit">로그인</string>
     <string name="login_subtitle">SUN MOON UNIVERSITY</string>
+
+    <!-- 기사 모드 공통 -->
+    <string name="driver_back">← 이전</string>
+    <string name="driver_cancel">취소</string>
+    <string name="driver_ok">확인</string>
+    <string name="driver_dropdown_arrow">▾</string>
+    <string name="driver_trip_none">운행 정보 없음</string>
+
+    <!-- 기사 운행 관리 -->
+    <string name="driver_mode_vehicle">기사 모드 · 예시 차량 A</string>
+    <string name="driver_title">기사 운행 관리</string>
+    <string name="driver_status_running">운행 중</string>
+    <string name="driver_logout">로그아웃</string>
+    <string name="driver_assigned_trip">담당 운행</string>
+    <string name="driver_passenger_label">현재 탑승 인원</string>
+    <string name="driver_count_hint">0</string>
+    <string name="driver_count_minus">−</string>
+    <string name="driver_count_plus">+</string>
+    <string name="driver_count_minus_desc">탑승 인원 1명 줄이기</string>
+    <string name="driver_count_plus_desc">탑승 인원 1명 늘리기</string>
+    <string name="driver_edit_count">인원 직접 수정</string>
+    <string name="driver_remaining_seats_format">잔여 좌석 %1$d석 ·</string>
+    <string name="driver_seat_status_ok">좌석 여유</string>
+    <string name="driver_seat_status_low">좌석 부족</string>
+    <string name="driver_seat_status_full">만석</string>
+    <string name="driver_last_arrival_label">최근 도착</string>
+    <string name="driver_share_arrival">도착 지점 공유</string>
+    <string name="driver_write_post">게시글 작성</string>
+    <string name="driver_view_user">사용자 화면 보기</string>
+    <string name="driver_updated_at_format">최근 갱신 시각 %1$s</string>
+    <string name="driver_capacity_exceeded">정원(%1$d명)을 초과할 수 없습니다</string>
+    <string name="driver_logged_out">로그아웃되었습니다</string>
+
+    <!-- 도착 지점 공유 다이얼로그 -->
+    <string name="driver_arrival_dialog_title">도착 지점 선택</string>
+    <string name="driver_arrival_custom">직접 입력</string>
+    <string name="driver_arrival_custom_title">도착 지점 직접 입력</string>
+    <string name="driver_arrival_custom_hint">예: 학교 후문</string>
+    <string name="driver_arrival_empty">도착 지점을 입력해 주세요</string>
+    <string name="driver_arrival_shared">도착 지점을 공유했습니다: %1$s</string>
+
+    <!-- 분실물 등록 -->
+    <string name="lost_mode">기사 모드</string>
+    <string name="lost_title">분실물 등록</string>
+    <string name="lost_trip_label">발견 운행</string>
+    <string name="lost_title_label">제목</string>
+    <string name="lost_title_hint">예: 검은색 우산 발견</string>
+    <string name="lost_place_label">발견 장소</string>
+    <string name="lost_place_hint">예: 차량 뒷좌석</string>
+    <string name="lost_content_label">내용</string>
+    <string name="lost_content_hint">물건의 특징을 입력해 주세요</string>
+    <string name="lost_submit">등록</string>
+    <string name="lost_title_required">제목을 입력해 주세요</string>
+    <string name="lost_place_required">발견 장소를 입력해 주세요</string>
+    <string name="lost_submitted">분실물이 등록되었습니다</string>
+
+    <!-- 기사 로그인 검증 -->
+    <string name="login_id_required">아이디를 입력해 주세요</string>
+    <string name="login_password_required">비밀번호를 입력해 주세요</string>
 </resources>

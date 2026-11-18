@@ -27,6 +27,9 @@
             android:windowSoftInputMode="adjustResize">
         </activity>
         <activity
+            android:name=".BusDetailActivity"
+            android:exported="false" />
+        <activity
             android:name=".PostDetailActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize">

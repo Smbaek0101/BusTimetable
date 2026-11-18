@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <group android:checkableBehavior="single">
+        <item
+            android:id="@+id/bus_route_cheonan"
+            android:title="@string/bus_route_cheonan" />
+        <item
+            android:id="@+id/bus_route_cheonan_asan"
+            android:title="@string/bus_route_cheonan_asan" />
+        <item
+            android:id="@+id/bus_route_cheonan_terminal"
+            android:title="@string/bus_route_cheonan_terminal" />
+        <item
+            android:id="@+id/bus_route_onyang"
+            android:title="@string/bus_route_onyang" />
+    </group>
+</menu>

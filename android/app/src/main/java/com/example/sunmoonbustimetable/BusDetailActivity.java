@@ -1,0 +1,185 @@
+package com.example.sunmoonbustimetable;
+
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+
+public class BusDetailActivity extends AppCompatActivity {
+    private static final String EXTRA_TRIP_ID = "trip_id";
+
+    private final SimpleDateFormat timeFormat = BusRepository.dateFormat("HH:mm");
+
+    private LinearLayout stopList;
+    private TextView updatedAt;
+    private TextView refreshCountdown;
+    private TextView refreshError;
+    private BusRefresh<BusTrip> refresh;
+
+    static Intent createIntent(Context context, String tripId) {
+        return new Intent(context, BusDetailActivity.class).putExtra(EXTRA_TRIP_ID, tripId);
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        WindowCompat.enableEdgeToEdge(getWindow());
+        setContentView(R.layout.activity_bus_detail);
+        applyInsets(findViewById(R.id.bus_detail_root));
+        bindViews();
+        setupRefresh(getIntent().getStringExtra(EXTRA_TRIP_ID));
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh.start();
+    }
+
+    @Override
+    protected void onPause() {
+        refresh.stop();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        refresh.close();
+        super.onDestroy();
+    }
+
+    private void applyInsets(View root) {
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            view.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            return insets;
+        });
+    }
+
+    private void bindViews() {
+        stopList = findViewById(R.id.bus_detail_stop_list);
+        updatedAt = findViewById(R.id.bus_detail_updated_at);
+        refreshCountdown = findViewById(R.id.bus_detail_refresh_countdown);
+        refreshError = findViewById(R.id.bus_detail_refresh_error);
+        findViewById(R.id.bus_detail_back).setOnClickListener(view -> finish());
+        findViewById(R.id.bus_detail_refresh).setOnClickListener(view -> refresh.refreshNow());
+    }
+
+    private void setupRefresh(String tripId) {
+        BusRepository repository = new BusRepository(this);
+        refresh = new BusRefresh<>(new DataCallback<BusTrip>() {
+            @Override
+            public void onSuccess(BusTrip trip) {
+                showTrip(trip);
+                refreshError.setVisibility(View.GONE);
+                updatedAt.setText(getString(R.string.bus_last_checked, timeFormat.format(new Date())));
+            }
+
+            @Override
+            public void onError(Exception error) {
+                Log.e("BusDetailActivity", "Unable to read the bus trip", error);
+                refreshError.setVisibility(View.VISIBLE);
+            }
+        }, this::showRefreshCountdown);
+        refresh.setQuery(() -> repository.loadTrip(tripId));
+    }
+
+    private void showTrip(BusTrip trip) {
+        findViewById(R.id.bus_detail_summary).setVisibility(trip == null ? View.GONE : View.VISIBLE);
+        stopList.removeAllViews();
+        if (trip == null) {
+            showStopStatus(R.string.bus_trip_not_found);
+            return;
+        }
+        showSummary(trip);
+        showStops(trip);
+    }
+
+    private void showSummary(BusTrip trip) {
+        setText(R.id.bus_detail_route,
+                getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
+        setText(R.id.bus_detail_departure_time,
+                getString(R.string.bus_planned_departure, timeFormat.format(new Date(trip.departureAt))));
+        setText(R.id.bus_detail_vehicle_name, trip.vehicleName.isEmpty()
+                ? getText(R.string.bus_vehicle_unknown) : trip.vehicleName);
+        Integer seats = trip.remainingSeats();
+        setText(R.id.bus_detail_remaining_seats, seats == null ? getText(R.string.bus_seats_unknown)
+                : seats == 0 ? getText(R.string.bus_full) : getString(R.string.bus_remaining_seats, seats));
+        TextView occupancy = findViewById(R.id.bus_detail_passenger_count);
+        occupancy.setVisibility(seats == null ? View.GONE : View.VISIBLE);
+        if (seats != null) {
+            occupancy.setText(getString(R.string.bus_occupancy, trip.passengerCount, trip.capacity));
+        }
+    }
+
+    private void showStops(BusTrip trip) {
+        showStopStatus(trip.recentStopIndex < 0 ? R.string.bus_arrival_unknown : 0);
+        for (int index = 0; index < trip.stops.size(); index++) {
+            stopList.addView(createStopRow(trip, index));
+        }
+    }
+
+    private View createStopRow(BusTrip trip, int index) {
+        View row = LayoutInflater.from(this).inflate(R.layout.item_bus_stop, stopList, false);
+        TextView name = row.findViewById(R.id.bus_stop_name);
+        name.setText(trip.stops.get(index));
+        row.findViewById(R.id.bus_stop_line_before)
+                .setVisibility(index == 0 ? View.INVISIBLE : View.VISIBLE);
+        row.findViewById(R.id.bus_stop_line_after)
+                .setVisibility(index == trip.stops.size() - 1 ? View.INVISIBLE : View.VISIBLE);
+
+        if (index == trip.recentStopIndex) {
+            markRecentStop(row);
+        } else if (index < trip.recentStopIndex) {
+            row.findViewById(R.id.bus_stop_marker).setBackgroundResource(R.drawable.bus_stop_marker_passed);
+            name.setAlpha(0.65f);
+        } else if (trip.recentStopIndex >= 0 && index == trip.recentStopIndex + 1) {
+            showRowStatus(row, R.string.bus_detail_next_stop);
+        }
+        return row;
+    }
+
+    private void markRecentStop(View row) {
+        row.setBackgroundResource(R.drawable.bus_stop_recent_background);
+        ImageView marker = row.findViewById(R.id.bus_stop_marker);
+        marker.setVisibility(View.INVISIBLE);
+        row.findViewById(R.id.bus_stop_recent_marker).setVisibility(View.VISIBLE);
+        showRowStatus(row, R.string.bus_detail_recent_stop);
+    }
+
+    private void showRowStatus(View row, int message) {
+        TextView status = row.findViewById(R.id.bus_stop_status);
+        status.setText(message);
+        status.setVisibility(View.VISIBLE);
+    }
+
+    private void showStopStatus(int message) {
+        TextView status = findViewById(R.id.bus_detail_stop_status);
+        status.setVisibility(message == 0 ? View.GONE : View.VISIBLE);
+        if (message != 0) status.setText(message);
+    }
+
+    private void showRefreshCountdown(int seconds) {
+        refreshCountdown.setText(seconds == 0 ? getString(R.string.bus_refresh_loading)
+                : getString(R.string.bus_refresh_countdown, seconds));
+    }
+
+    private void setText(int id, CharSequence value) {
+        TextView text = findViewById(id);
+        text.setText(value);
+    }
+}

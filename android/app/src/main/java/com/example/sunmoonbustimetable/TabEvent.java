@@ -15,6 +15,8 @@ public class TabEvent {
     private View[] tabIndicators;
     private FrameLayout screenContainer;
     private NoticeEvent noticeEvent;
+    private HomeEvent homeEvent;
+    private boolean resumed;
 
     public void setupTabEvents(View root) {
 
@@ -45,6 +47,7 @@ public class TabEvent {
         chatbotTab.setOnClickListener(this::onTabClick);
 
         changeTabColor(currentTab);
+        connectHome(root.findViewById(R.id.home));
     }
 
     private void onTabClick(View view) {
@@ -112,8 +115,10 @@ public class TabEvent {
                 return false;
         }
 
+        disconnectHome();
         screenContainer.removeAllViews();
         screenContainer.addView(screen);
+        if (tab == Tab.HOME) connectHome(screen);
         return true;
     }
 
@@ -122,7 +127,30 @@ public class TabEvent {
                 .inflate(layoutId, screenContainer, false);
     }
 
+    private void connectHome(View screen) {
+        homeEvent = new HomeEvent();
+        homeEvent.setup(screen);
+        if (resumed) homeEvent.resume();
+    }
+
+    private void disconnectHome() {
+        if (homeEvent == null) return;
+        homeEvent.close();
+        homeEvent = null;
+    }
+
+    public void resume() {
+        resumed = true;
+        if (homeEvent != null) homeEvent.resume();
+    }
+
+    public void pause() {
+        resumed = false;
+        if (homeEvent != null) homeEvent.pause();
+    }
+
     public void close() {
+        disconnectHome();
         if (noticeEvent != null) {
             noticeEvent.close();
         }

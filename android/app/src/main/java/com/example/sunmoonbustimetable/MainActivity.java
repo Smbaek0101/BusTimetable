@@ -16,9 +16,8 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        tabEvent = new TabEvent();
-
         super.onCreate(savedInstanceState);
+        tabEvent = new TabEvent();
         WindowCompat.enableEdgeToEdge(getWindow());
         setContentView(R.layout.activity_main);
         tabEvent.setupTabEvents(findViewById(R.id.main));
@@ -28,6 +27,18 @@ public class MainActivity extends AppCompatActivity {
             return insets;
         });
     }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        tabEvent.resume();
+    }
+
+    @Override
+    protected void onPause() {
+        tabEvent.pause();
+        super.onPause();
+    }
+
     public void openDriverLogin(View view) {
         Intent intent = new Intent(this, LoginActivity.class);
         startActivity(intent);
