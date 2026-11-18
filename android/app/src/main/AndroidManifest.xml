@@ -27,10 +27,13 @@
             android:windowSoftInputMode="adjustResize">
         </activity>
         <activity
-            android:name=".PostDetailActivity"
+            android:name=".DriverActivity"
             android:exported="false"
-            android:windowSoftInputMode="adjustResize">
-        </activity>
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".DriverLostFoundActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>
