@@ -155,6 +155,41 @@ public final class ShuttleClient {
         });
     }
 
+    /**
+     * 백그라운드 스레드에서 응답을 기다리는 요청 (시간표처럼 BusRefresh 작업 스레드에서 쓰는 경우).
+     * 메인 스레드에서 부르면 안 됨: 콜백이 메인 스레드로 오므로 멈춘다.
+     */
+    public JSONObject requestBlocking(String cmd, JSONObject data) throws IOException {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            throw new IllegalStateException("requestBlocking 은 메인 스레드에서 쓸 수 없습니다.");
+        }
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final JSONObject[] result = new JSONObject[1];
+        final String[] error = new String[1];
+        request(cmd, data, new Callback() {
+            @Override
+            public void onSuccess(JSONObject res) {
+                result[0] = res;
+                done.countDown();
+            }
+
+            @Override
+            public void onError(String code, String message, String field) {
+                error[0] = message;
+                done.countDown();
+            }
+        });
+        try {
+            long waitMs = ServerConfig.CONNECT_TIMEOUT_MS + ServerConfig.RESPONSE_TIMEOUT_MS + 2_000L;
+            if (!done.await(waitMs, TimeUnit.MILLISECONDS)) throw new IOException("서버 응답이 없습니다.");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("요청이 취소되었습니다.");
+        }
+        if (result[0] == null) throw new IOException(error[0] != null ? error[0] : "서버 요청 실패");
+        return result[0];
+    }
+
     public void addEventListener(EventListener listener) {
         listeners.add(listener);
     }

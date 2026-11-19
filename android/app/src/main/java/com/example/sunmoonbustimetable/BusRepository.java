@@ -16,22 +16,40 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.TimeZone;
 
+/**
+ * 홈·상세 화면의 시간표. (소켓 통신 명세서 6장)
+ * 서버(관리자 프로그램)의 GET_SERVICE_DAY → GET_ROUTES → GET_SCHEDULE 로 그날 시간표를 받아
+ * 방향별 구간(legs)을 BusTrip 으로 바꾼다. 서버에 연결할 수 없을 때만 앱에 들어 있는
+ * bus_schedule.json(예비용)을 쓰며, isLastFromServer() 로 어느 쪽인지 알려준다.
+ * 모든 메서드는 작업 스레드(BusRefresh)에서 호출된다.
+ */
 final class BusRepository {
     static final String SERVICE_TIME_ZONE = "Asia/Seoul";
     private static final String SCHEDULE_FILE = "bus_schedule.json";
 
+    /** GET_ROUTES 결과: "천안역|WEEKDAY" → "천안역_평일" (노선 목록은 자주 바뀌지 않으므로 앱 실행 동안 보관) */
+    private static volatile Map<String, String> routeNames;
+
     private final Context appContext;
+    private volatile boolean lastFromServer;
 
     BusRepository(Context context) {
         appContext = context.getApplicationContext();
     }
 
+    /** 마지막으로 불러온 시간표가 서버에서 온 것인지 (false 면 앱 내장 예비 시간표) */
+    boolean isLastFromServer() {
+        return lastFromServer;
+    }
+
     List<BusTrip> loadTodayTrips(BusRoute route) throws IOException, JSONException, ParseException {
-        return loadTrips(route.key, new Date());
+        return loadTrips(route, new Date());
     }
 
     BusTrip loadTrip(String tripId) throws IOException, JSONException, ParseException {
@@ -45,13 +63,90 @@ final class BusRepository {
         } catch (ParseException error) {
             return null;
         }
-        for (BusTrip trip : loadTrips(parts[1], serviceDate)) {
+        for (BusTrip trip : loadTrips(BusRoute.fromKey(parts[1]), serviceDate)) {
             if (trip.id.equals(tripId)) return trip;
         }
         return null;
     }
 
-    private List<BusTrip> loadTrips(String routeKey, Date serviceDate)
+    private List<BusTrip> loadTrips(BusRoute route, Date serviceDate)
+            throws IOException, JSONException, ParseException {
+        try {
+            List<BusTrip> trips = loadTripsFromServer(route, serviceDate);
+            lastFromServer = true;
+            return trips;
+        } catch (IOException | JSONException serverError) {
+            // 서버 미실행·네트워크 문제 → 앱 내장 시간표로 대신 표시
+            lastFromServer = false;
+            return loadTripsFromFile(route.key, serviceDate);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 서버 시간표
+    // ------------------------------------------------------------------
+
+    private List<BusTrip> loadTripsFromServer(BusRoute route, Date serviceDate)
+            throws IOException, JSONException, ParseException {
+        ShuttleClient client = ShuttleClient.getInstance();
+        String dateKey = dateFormat("yyyy-MM-dd").format(serviceDate);
+        List<BusTrip> trips = new ArrayList<>();
+
+        // 1) 그날 운행 방식 (공휴일 운행 없음 / 일요일 시간표 등)
+        JSONObject day = client.requestBlocking("GET_SERVICE_DAY", new JSONObject().put("date", dateKey));
+        if (day.isNull("dayType")) return trips;   // 운행 없는 날
+        String dayType = day.getString("dayType");
+        String dayCode = day.getString("dayCode");
+
+        // 2) 노선 이름 (예: 천안역 + WEEKDAY → 천안역_평일). 그 요일에 노선이 없으면 운행 없음
+        String routeName = findRouteName(client, route.line, dayType);
+        if (routeName == null) return trips;
+
+        // 3) 시간표 → 방향별 구간(legs) 하나가 화면의 운행 1건
+        JSONObject schedule = client.requestBlocking("GET_SCHEDULE",
+                new JSONObject().put("routeName", routeName).put("day", dayCode));
+        String prefix = "WEEKDAY".equals(dayType) ? "weekday" : "SATURDAY".equals(dayType) ? "6" : "7";
+        JSONArray list = schedule.getJSONArray("trips");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject t = list.getJSONObject(i);
+            JSONArray legs = t.getJSONArray("legs");
+            for (int j = 0; j < legs.length(); j++) {
+                JSONObject leg = legs.getJSONObject(j);
+                JSONArray legStops = leg.getJSONArray("stops");
+                List<String> stops = new ArrayList<>();
+                for (int k = 0; k < legStops.length(); k++) stops.add(legStops.getJSONObject(k).getString("name"));
+                if (stops.size() < 2) continue;
+
+                // 키 형식은 예전 파일과 같게: "weekday-3-in" (in = 등교, out = 하교) → BusTrip 이 순번·방향을 읽음
+                String key = prefix + "-" + t.getInt("turn") + "-"
+                        + ("TO_CAMPUS".equals(leg.getString("direction")) ? "in" : "out");
+                long departureAt = dateFormat("yyyy-MM-dd HH:mm").parse(dateKey + " " + leg.getString("departure")).getTime();
+                trips.add(new BusTrip(dateKey + "/" + route.key + "/" + key, departureAt, stops, "", null, null, -1));
+            }
+        }
+        trips.sort(Comparator.comparingLong(trip -> trip.departureAt));
+        return trips;
+    }
+
+    private static String findRouteName(ShuttleClient client, String line, String dayType) throws IOException, JSONException {
+        Map<String, String> names = routeNames;
+        if (names == null) {
+            names = new HashMap<>();
+            JSONArray routes = client.requestBlocking("GET_ROUTES", new JSONObject()).getJSONArray("routes");
+            for (int i = 0; i < routes.length(); i++) {
+                JSONObject r = routes.getJSONObject(i);
+                names.put(r.getString("line") + "|" + r.getString("dayType"), r.getString("routeName"));
+            }
+            routeNames = names;
+        }
+        return names.get(line + "|" + dayType);
+    }
+
+    // ------------------------------------------------------------------
+    // 앱 내장 예비 시간표 (서버에 연결할 수 없을 때만)
+    // ------------------------------------------------------------------
+
+    private List<BusTrip> loadTripsFromFile(String routeKey, Date serviceDate)
             throws IOException, JSONException, ParseException {
         JSONObject schedule = readSchedule();
         String dateKey = dateFormat("yyyy-MM-dd").format(serviceDate);
@@ -85,6 +180,7 @@ final class BusRepository {
         String exception = schedule.getJSONObject("exceptions").optString(dateKey);
         if ("NO_SERVICE".equals(exception)) return "0";
         if ("AS_SUNDAY".equals(exception)) return "7";
+        if ("AS_SATURDAY".equals(exception)) return "6";
 
         Calendar calendar = Calendar.getInstance(TimeZone.getTimeZone(SERVICE_TIME_ZONE));
         calendar.setTime(date);

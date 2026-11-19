@@ -85,6 +85,9 @@ public class BusDetailActivity extends AppCompatActivity {
             @Override
             public void onSuccess(BusTrip trip) {
                 showTrip(trip);
+                // 서버 시간표인지, 서버 연결 실패로 앱 내장 예비 시간표인지 표시
+                setText(R.id.bus_detail_source, getString(repository.isLastFromServer()
+                        ? R.string.bus_schedule_source_server : R.string.bus_schedule_source_offline));
                 refreshError.setVisibility(View.GONE);
                 updatedAt.setText(getString(R.string.bus_last_checked, timeFormat.format(new Date())));
             }

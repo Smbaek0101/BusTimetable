@@ -1,0 +1,238 @@
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 앱 시간표 조회 (소켓 통신 명세서 6장: GET_ROUTES, GET_SCHEDULE).
+ * 노선 하나의 회차·정거장 시각을 쿼리 몇 번으로 한꺼번에 읽고, 회차마다
+ *  - stops: 시간표 칸(route_station 순서, SKIP 포함)
+ *  - legs : 앱 화면용 방향별 구간 (하교: 캠퍼스 → 회차 지점 / 등교: 출발 정거장 → 캠퍼스), 경유지 포함
+ * 을 만든다. 경유지 계산은 기사 앱과 같은 DriverTripDAO.buildPathStops 를 쓴다.
+ */
+public class ScheduleDAO {
+
+    private static final String[] DAY_CODES = {"MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"};
+    private static final String[] DAY_COLUMNS = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"};
+
+    public static class RouteRow {
+        public String routeName;
+        public String line;          // 천안역_평일 → 천안역
+        public String dayType;       // WEEKDAY / SATURDAY / SUNDAY
+        public String toCampusPath;
+        public String fromCampusPath;
+    }
+
+    /** 방향별 구간 정거장 1개 */
+    public static class LegStop {
+        public String name;          // 화면용 이름 ("(출발)/(도착)" 제거)
+        public String time;          // 정시가 있으면 HH:mm
+        public boolean stop;         // false = 정차하지 않는 경유지
+    }
+
+    public static class Leg {
+        public String direction;     // FROM_CAMPUS (하교) / TO_CAMPUS (등교)
+        public String departure;     // HH:mm
+        public String arrival;       // HH:mm (없으면 null)
+        public final List<LegStop> stops = new ArrayList<>();
+    }
+
+    public static class ScheduleTrip {
+        public int dispatchId;
+        public int turn;
+        public final List<String> days = new ArrayList<>();
+        public String directionType;
+        public boolean allowStudentHall;
+        public int busCount;
+        public String note;
+        public final List<ShuttleDTO.TripStop> stops = new ArrayList<>();
+        public final List<Leg> legs = new ArrayList<>();
+    }
+
+    public static class Schedule {
+        public String routeName;
+        public final List<String> stations = new ArrayList<>();
+        public final List<ScheduleTrip> trips = new ArrayList<>();
+    }
+
+    // ------------------------------------------------------------------
+    // GET_ROUTES
+    // ------------------------------------------------------------------
+
+    public List<RouteRow> selectRoutes() throws SQLException {
+        String sql = "SELECT route_name, day_category, to_campus_path, from_campus_path FROM route ORDER BY route_id";
+        List<RouteRow> list = new ArrayList<>();
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                RouteRow r = new RouteRow();
+                r.routeName = rs.getString("route_name");
+                int i = r.routeName.indexOf('_');
+                r.line = i > 0 ? r.routeName.substring(0, i) : r.routeName;
+                r.dayType = rs.getString("day_category");
+                r.toCampusPath = rs.getString("to_campus_path");
+                r.fromCampusPath = rs.getString("from_campus_path");
+                list.add(r);
+            }
+        }
+        return list;
+    }
+
+    // ------------------------------------------------------------------
+    // GET_SCHEDULE
+    // ------------------------------------------------------------------
+
+    /** 노선 시간표. dayCode(MON~SUN)가 있으면 그 요일에 운행하는 회차만. 노선이 없으면 null */
+    public Schedule selectSchedule(String routeName, String dayCode) throws SQLException {
+        String dayColumn = null;
+        if (dayCode != null) {
+            for (int i = 0; i < DAY_CODES.length; i++) {
+                if (DAY_CODES[i].equals(dayCode)) dayColumn = DAY_COLUMNS[i];   // SQL 에 넣는 컬럼명은 이 목록에서만
+            }
+            if (dayColumn == null) throw new IllegalArgumentException("잘못된 요일: " + dayCode);
+        }
+
+        try (Connection conn = DBConnectionManager.getConnection()) {
+            // 1) 노선
+            int routeId;
+            String fromPath, toPath;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT route_id, from_campus_path, to_campus_path FROM route WHERE route_name = ?")) {
+                ps.setString(1, routeName);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) return null;
+                    routeId = rs.getInt(1);
+                    fromPath = rs.getString(2);
+                    toPath = rs.getString(3);
+                }
+            }
+
+            Schedule schedule = new Schedule();
+            schedule.routeName = routeName;
+
+            // 2) 노선 정거장 순서와 회차 지점(TURNAROUND)
+            String turnaround = null;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT s.station_name, rs.direction FROM route_station rs JOIN station s ON rs.station_id = s.station_id " +
+                    "WHERE rs.route_id = ? ORDER BY rs.stop_order")) {
+                ps.setInt(1, routeId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        schedule.stations.add(rs.getString(1));
+                        if ("TURNAROUND".equals(rs.getString(2))) turnaround = rs.getString(1);
+                    }
+                }
+            }
+
+            // 3) 회차
+            Map<Integer, ScheduleTrip> byId = new LinkedHashMap<>();
+            String dispatchSql = "SELECT dispatch_id, turn_number, direction_type, mon, tue, wed, thu, fri, sat, sun, " +
+                    "allow_student_hall, bus_count, special_note FROM dispatch WHERE route_id = ?" +
+                    (dayColumn != null ? " AND " + dayColumn + " = 1" : "") +
+                    " ORDER BY turn_number, dispatch_id";
+            try (PreparedStatement ps = conn.prepareStatement(dispatchSql)) {
+                ps.setInt(1, routeId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ScheduleTrip t = new ScheduleTrip();
+                        t.dispatchId = rs.getInt("dispatch_id");
+                        t.turn = rs.getInt("turn_number");
+                        t.directionType = rs.getString("direction_type");
+                        for (int i = 0; i < DAY_COLUMNS.length; i++) {
+                            if (rs.getBoolean(DAY_COLUMNS[i])) t.days.add(DAY_CODES[i]);
+                        }
+                        t.allowStudentHall = rs.getBoolean("allow_student_hall");
+                        t.busCount = rs.getInt("bus_count");
+                        t.note = rs.getString("special_note");
+                        byId.put(t.dispatchId, t);
+                        schedule.trips.add(t);
+                    }
+                }
+            }
+            if (schedule.trips.isEmpty()) return schedule;
+
+            // 4) 회차별 정거장 시각 (노선 정거장 순서)
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT td.dispatch_id, s.station_name, td.stop_status, TIME_FORMAT(td.scheduled_time, '%H:%i') AS t, " +
+                    "       td.min_offset_min, td.max_offset_min " +
+                    "FROM timetable_detail td JOIN dispatch d ON td.dispatch_id = d.dispatch_id " +
+                    "JOIN station s ON td.station_id = s.station_id " +
+                    "LEFT JOIN route_station rs ON rs.route_id = d.route_id AND rs.station_id = td.station_id " +
+                    "WHERE d.route_id = ? ORDER BY td.dispatch_id, IFNULL(rs.stop_order, 999), td.detail_id")) {
+                ps.setInt(1, routeId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ScheduleTrip t = byId.get(rs.getInt("dispatch_id"));
+                        if (t == null) continue;   // 요일 조건에 맞지 않는 회차
+                        ShuttleDTO.TripStop s = new ShuttleDTO.TripStop();
+                        s.stationName = rs.getString("station_name");
+                        s.status = rs.getString("stop_status");
+                        s.time = rs.getString("t");
+                        s.minOffset = (Integer) rs.getObject("min_offset_min");
+                        s.maxOffset = (Integer) rs.getObject("max_offset_min");
+                        t.stops.add(s);
+                    }
+                }
+            }
+
+            // 5) 경유지 포함 방향별 구간
+            Set<String> stationNames = new LinkedHashSet<>();
+            try (PreparedStatement ps = conn.prepareStatement("SELECT station_name FROM station");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) stationNames.add(rs.getString(1));
+            }
+            for (ScheduleTrip t : schedule.trips) {
+                List<ShuttleDTO.TripStop> path = DriverTripDAO.buildPathStops(t.directionType, fromPath, toPath, t.stops, stationNames);
+                buildLegs(t, path, turnaround);
+            }
+            return schedule;
+        }
+    }
+
+    /** 운행 순서 정거장을 회차 지점에서 나눠 하교(캠퍼스 출발)·등교(캠퍼스 도착) 구간으로 */
+    private static void buildLegs(ScheduleTrip t, List<ShuttleDTO.TripStop> path, String turnaround) {
+        if (path.isEmpty()) return;
+        int split = -1;
+        for (int i = 0; i < path.size(); i++) {
+            if (path.get(i).stationName.equals(turnaround)) split = i;
+        }
+        if ("TO_CAMPUS".equals(t.directionType)) {
+            addLeg(t, "TO_CAMPUS", path);
+        } else if ("FROM_CAMPUS".equals(t.directionType) || split < 0) {
+            addLeg(t, "FROM_CAMPUS", path);
+        } else {   // ROUND_TRIP: 회차 지점까지 하교, 회차 지점부터 등교
+            addLeg(t, "FROM_CAMPUS", path.subList(0, split + 1));
+            addLeg(t, "TO_CAMPUS", path.subList(split, path.size()));
+        }
+    }
+
+    private static void addLeg(ScheduleTrip t, String direction, List<ShuttleDTO.TripStop> stops) {
+        if (stops.size() < 2) return;
+        Leg leg = new Leg();
+        leg.direction = direction;
+        for (ShuttleDTO.TripStop s : stops) {
+            LegStop ls = new LegStop();
+            ls.name = displayName(s.stationName);
+            ls.time = "SCHEDULED".equals(s.status) ? s.time : null;
+            ls.stop = !"PASS_THROUGH".equals(s.status);
+            leg.stops.add(ls);
+            if (ls.time != null) {
+                if (leg.departure == null) leg.departure = ls.time;
+                leg.arrival = ls.time;
+            }
+        }
+        if (leg.departure != null) t.legs.add(leg);   // 정시가 하나도 없는 구간은 화면에 표시할 출발 시각이 없으므로 제외
+    }
+
+    /** "아산캠퍼스(출발)" → "아산캠퍼스", "천안역(출발)" → "천안역" */
+    static String displayName(String stationName) {
+        return stationName.replace("(출발)", "").replace("(도착)", "").trim();
+    }
+}

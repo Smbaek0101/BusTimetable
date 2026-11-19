@@ -186,6 +186,15 @@ public class DriverTripDAO {
             }
         }
         List<ShuttleDTO.TripStop> timetable = selectStops(dispatchId);
+        return buildPathStops(direction, fromPath, toPath, timetable, stationNames);
+    }
+
+    /**
+     * 경로 문자열 + 회차 시간표로 실제 운행 순서 정거장 목록을 만든다 (DB 접근 없음, 시간표 조회 GET_SCHEDULE 과 공용).
+     * 규칙은 selectPathStops 설명 참고.
+     */
+    static List<ShuttleDTO.TripStop> buildPathStops(String direction, String fromPath, String toPath,
+                                                    List<ShuttleDTO.TripStop> timetable, Set<String> stationNames) {
         if (direction == null || fromPath == null || toPath == null) return timetable;
 
         Map<String, ShuttleDTO.TripStop> byName = new HashMap<>();

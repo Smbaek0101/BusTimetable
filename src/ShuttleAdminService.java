@@ -175,6 +175,16 @@ public class ShuttleAdminService {
     // ------------------------------------------------------------------
 
     private final BoardDAO boardDao = new BoardDAO();
+    private final ScheduleDAO scheduleDao = new ScheduleDAO();
+
+    // 앱 시간표 (소켓 서버 GET_ROUTES / GET_SCHEDULE)
+    public List<ScheduleDAO.RouteRow> getRoutes() throws SQLException {
+        return scheduleDao.selectRoutes();
+    }
+
+    public ScheduleDAO.Schedule getSchedule(String routeName, String dayCode) throws SQLException {
+        return scheduleDao.selectSchedule(routeName, dayCode);
+    }
 
     public List<BoardDAO.NoticeRow> getSentNotices(int limit) throws SQLException {
         return boardDao.selectSentNotices(limit);

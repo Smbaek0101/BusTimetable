@@ -27,7 +27,9 @@
     <string name="bus_detail_next_stop">다음 정류장</string>
 
     <!-- 버스 정보 표시 -->
-    <string name="bus_schedule_source">기본 시간표 · 실시간 정보 미연결</string>
+    <string name="bus_schedule_source">시간표 불러오는 중…</string>
+    <string name="bus_schedule_source_server">관리자 시간표 기준 · 실시간 좌석 정보 준비 중</string>
+    <string name="bus_schedule_source_offline">서버에 연결할 수 없어 앱에 저장된 예비 시간표를 표시합니다</string>
     <string name="bus_refresh_countdown">자동 갱신까지 %1$d초</string>
     <string name="bus_refresh_loading">조회 중…</string>
     <string name="bus_last_checked">마지막 조회 %1$s</string>

@@ -19,9 +19,8 @@ import java.util.Set;
 public class RequestRouter {
 
     /** 명세서에는 있지만 아직 구현하지 않은 명령 (2~4단계) */
-    private static final Set<String> PLANNED_COMMANDS = Set.of(
-            "GET_ROUTES", "GET_SCHEDULE", "GET_SERVICE_DAY",
-            "GET_BUS_STATUS");
+    private static final Set<String> PLANNED_COMMANDS = Set.of("GET_BUS_STATUS");
+    private static final Set<String> DAY_CODES = Set.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
 
     private static final Set<String> POST_CATEGORIES = Set.of("INQUIRY", "LOST_ITEM", "ETC");
     private static final int MAX_TITLE = 200, MAX_CONTENT = 2000, MAX_AUTHOR = 50;
@@ -56,6 +55,12 @@ public class RequestRouter {
                     return getMyTrips(client, data);
                 case "REPORT_STATUS":
                     return reportStatus(client, data);
+                case "GET_ROUTES":
+                    return getRoutes();
+                case "GET_SCHEDULE":
+                    return getSchedule(data);
+                case "GET_SERVICE_DAY":
+                    return getServiceDay(data);
                 case "GET_NOTICES":
                     return getNotices(data);
                 case "GET_POSTS":
@@ -311,6 +316,133 @@ public class RequestRouter {
         server.log(client.describe() + " 운행 보고: " + lineOf(mine.routeName) + " " + mine.turnNumber + "회 "
                 + passengers + "명" + (station != null ? " @ " + station : ""));
         return reportJson(saved);
+    }
+
+    // ------------------------------------------------------------------
+    // GET_ROUTES / GET_SCHEDULE / GET_SERVICE_DAY (시간표, 명세서 6장)
+    // ------------------------------------------------------------------
+
+    private JsonObject getRoutes() throws SQLException {
+        JsonArray arr = new JsonArray();
+        for (ScheduleDAO.RouteRow r : service.getRoutes()) {
+            JsonObject o = new JsonObject();
+            o.addProperty("routeName", r.routeName);
+            o.addProperty("line", r.line);
+            o.addProperty("dayType", r.dayType);
+            o.addProperty("toCampusPath", r.toCampusPath);
+            o.addProperty("fromCampusPath", r.fromCampusPath);
+            arr.add(o);
+        }
+        JsonObject res = new JsonObject();
+        res.add("routes", arr);
+        return res;
+    }
+
+    /**
+     * 노선 시간표. 회차마다 stops(시간표 칸) + legs(앱 화면용 방향별 구간, 경유지 포함).
+     * 학생도 보는 응답이므로 담당 기사·차량 정보는 넣지 않는다.
+     */
+    private JsonObject getSchedule(JsonObject data) throws ApiException, SQLException {
+        String routeName = ClientHandler.getString(data, "routeName");
+        if (routeName == null || routeName.isBlank()) throw ApiException.validation("routeName", "routeName 이 필요합니다.");
+        String day = ClientHandler.getString(data, "day");
+        if (day != null && !DAY_CODES.contains(day)) throw ApiException.validation("day", "day 는 MON~SUN 중 하나여야 합니다.");
+        String requested = ClientHandler.getString(data, "direction");
+        final String direction = requested == null ? "ALL" : requested;
+        if (!Set.of("ALL", "TO_CAMPUS", "FROM_CAMPUS").contains(direction)) {
+            throw ApiException.validation("direction", "direction 은 ALL, TO_CAMPUS, FROM_CAMPUS 중 하나여야 합니다.");
+        }
+
+        ScheduleDAO.Schedule schedule = service.getSchedule(routeName.trim(), day);
+        if (schedule == null) throw new ApiException(ApiException.NOT_FOUND, "해당 노선이 없습니다: " + routeName);
+
+        JsonArray stations = new JsonArray();
+        schedule.stations.forEach(stations::add);
+
+        JsonArray trips = new JsonArray();
+        for (ScheduleDAO.ScheduleTrip t : schedule.trips) {
+            // 등교 = 캠퍼스 도착 구간이 있는 회차, 하교 = 캠퍼스 출발 구간이 있는 회차
+            if (!"ALL".equals(direction) && t.legs.stream().noneMatch(l -> l.direction.equals(direction))) continue;
+
+            JsonObject o = new JsonObject();
+            o.addProperty("dispatchId", t.dispatchId);
+            o.addProperty("turn", t.turn);
+            JsonArray days = new JsonArray();
+            t.days.forEach(days::add);
+            o.add("days", days);
+            o.addProperty("directionType", t.directionType);
+            o.addProperty("allowStudentHall", t.allowStudentHall);
+            o.addProperty("busCount", t.busCount);
+            if (t.note != null) o.addProperty("note", t.note);
+            else o.add("note", JsonNull.INSTANCE);
+
+            JsonArray stops = new JsonArray();
+            for (ShuttleDTO.TripStop s : t.stops) {
+                JsonObject so = new JsonObject();
+                so.addProperty("station", s.stationName);
+                so.addProperty("status", s.status);
+                if (s.time != null) so.addProperty("time", s.time);
+                if (s.minOffset != null) so.addProperty("minOffset", s.minOffset);
+                if (s.maxOffset != null) so.addProperty("maxOffset", s.maxOffset);
+                stops.add(so);
+            }
+            o.add("stops", stops);
+
+            JsonArray legs = new JsonArray();
+            for (ScheduleDAO.Leg l : t.legs) {
+                JsonObject lo = new JsonObject();
+                lo.addProperty("direction", l.direction);
+                lo.addProperty("departure", l.departure);
+                if (l.arrival != null) lo.addProperty("arrival", l.arrival);
+                else lo.add("arrival", JsonNull.INSTANCE);
+                JsonArray ls = new JsonArray();
+                for (ScheduleDAO.LegStop s : l.stops) {
+                    JsonObject so = new JsonObject();
+                    so.addProperty("name", s.name);
+                    so.addProperty("stop", s.stop);
+                    if (s.time != null) so.addProperty("time", s.time);
+                    ls.add(so);
+                }
+                lo.add("stops", ls);
+                legs.add(lo);
+            }
+            o.add("legs", legs);
+            trips.add(o);
+        }
+
+        JsonObject res = new JsonObject();
+        res.addProperty("routeName", schedule.routeName);
+        res.add("stations", stations);
+        res.add("trips", trips);
+        return res;
+    }
+
+    /** 그날 운행 방식(공휴일 예외 반영)과 보여줄 시간표 종류 */
+    private JsonObject getServiceDay(JsonObject data) throws ApiException, SQLException {
+        String dateText = ClientHandler.getString(data, "date");
+        LocalDate date;
+        try {
+            date = (dateText == null || dateText.isBlank()) ? LocalDate.now() : LocalDate.parse(dateText.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw ApiException.validation("date", "날짜는 yyyy-MM-dd 형식이어야 합니다.");
+        }
+        DriverTripDAO.ServiceDay day = service.getServiceDay(date);
+
+        JsonObject res = new JsonObject();
+        res.addProperty("date", date.toString());
+        res.addProperty("weekday", date.getDayOfWeek().toString().substring(0, 3));
+        res.addProperty("operation", day.operation);
+        if (day.dayCode == null) {
+            res.add("dayType", JsonNull.INSTANCE);
+            res.add("dayCode", JsonNull.INSTANCE);
+        } else {
+            res.addProperty("dayType", "SAT".equals(day.dayCode) ? "SATURDAY" : "SUN".equals(day.dayCode) ? "SUNDAY" : "WEEKDAY");
+            // 실제로 적용할 요일 (예: 일요일 시간표로 운행하는 월요일이면 SUN) → GET_SCHEDULE 의 day 로 사용
+            res.addProperty("dayCode", day.dayCode);
+        }
+        if (day.reason != null) res.addProperty("reason", day.reason);
+        else res.add("reason", JsonNull.INSTANCE);
+        return res;
     }
 
     // ------------------------------------------------------------------

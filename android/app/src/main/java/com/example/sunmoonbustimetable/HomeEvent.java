@@ -184,6 +184,9 @@ final class HomeEvent {
 
     private void showTrips(List<BusTrip> trips) {
         loadedTrips = trips;
+        // 서버 시간표인지, 서버에 연결하지 못해 앱 내장 예비 시간표를 보여주는지 표시
+        TextView source = screen.findViewById(R.id.bus_home_source);
+        source.setText(repository.isLastFromServer() ? R.string.bus_schedule_source_server : R.string.bus_schedule_source_offline);
         renderTrips();
     }
 
