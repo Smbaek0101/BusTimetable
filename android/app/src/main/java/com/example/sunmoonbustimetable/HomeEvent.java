@@ -64,9 +64,18 @@ final class HomeEvent {
         showRoute(BusRoute.fromKey(preferences.getString(SELECTED_ROUTE, null)));
     }
 
+    // 서버 실시간 알림: 기사 보고(BUS_STATUS)·관리자 시간표 변경(SCHEDULE_UPDATED) → 보고 있는 노선이면 바로 새로 고침
+    private final ShuttleClient.EventListener serverEvents = (event, data) -> {
+        if (("BUS_STATUS".equals(event) || "SCHEDULE_UPDATED".equals(event))
+                && selectedRoute != null && BusRepository.isForLine(data, selectedRoute)) {
+            refresh.refreshFromEvent();
+        }
+    };
+
     void resume() {
         refresh.start();
         updateDriverButton();
+        ShuttleClient.getInstance().addEventListener(serverEvents);
     }
 
     /** 기사가 로그인해 있으면 "기사 화면"(바로 이동), 아니면 "기사 로그인" */
@@ -78,6 +87,7 @@ final class HomeEvent {
     }
 
     void pause() {
+        ShuttleClient.getInstance().removeEventListener(serverEvents);
         refresh.stop();
     }
 

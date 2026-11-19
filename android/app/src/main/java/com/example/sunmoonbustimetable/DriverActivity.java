@@ -92,6 +92,10 @@ public class DriverActivity extends AppCompatActivity {
             goToLogin();
         } else if ("SERVER_SHUTDOWN".equals(event)) {
             Toast.makeText(this, R.string.driver_server_shutdown, Toast.LENGTH_LONG).show();
+        } else if ("SCHEDULE_UPDATED".equals(event)) {
+            // 관리자가 시간표·배정을 바꿈 → 오늘 맡은 운행 다시 받기 (선택한 운행은 그대로 유지)
+            Toast.makeText(this, R.string.driver_schedule_updated, Toast.LENGTH_SHORT).show();
+            loadTrips();
         }
     };
 

@@ -24,7 +24,17 @@ public class NoticeEvent {
     private final SimpleDateFormat dateFormat = BusRepository.dateFormat("yyyy-MM-dd HH:mm");
 
 
+    // 새 공지(NOTICE_PUSH)가 오면 공지 목록을 보고 있을 때 바로 다시 불러옴
+    private final NoticeNotifier.Listener noticeListener = notice -> {
+        if (currentCategory == PostCategory.NOTICE && postListContainer != null
+                && postListContainer.isAttachedToWindow()) {
+            loadPosts(true);
+        }
+    };
+
     public void setupNotice(View screen){
+        NoticeNotifier.removeListener(noticeListener);
+        NoticeNotifier.addListener(noticeListener);
         if (repository == null) {
             repository = new PostRepository();
             repository.setupPostRepo(screen.getContext());

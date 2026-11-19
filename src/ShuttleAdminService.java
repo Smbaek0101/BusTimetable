@@ -212,6 +212,11 @@ public class ShuttleAdminService {
         return tripDao.selectReports(date);
     }
 
+    /** 그날 운행 보고 목록 (routeName 이 null 이면 전체) */
+    public List<ShuttleDTO.OperationReport> getReportList(LocalDate date, String routeName) throws SQLException {
+        return tripDao.selectReportList(date, routeName);
+    }
+
     /** [bus_id, capacity, plate] 또는 null */
     public Object[] getDriverBus(String driverId) throws SQLException {
         return tripDao.selectDriverBus(driverId);
@@ -656,7 +661,8 @@ public class ShuttleAdminService {
         dao.deletePost(postId);
     }
 
-    public void sendOrScheduleNotice(String title, String content, boolean isScheduled, String timeHHmm) throws SQLException {
+    /** 공지 등록. 새 공지 번호 반환 (즉시 공지면 호출한 쪽이 앱에 NOTICE_PUSH 를 보냄) */
+    public int sendOrScheduleNotice(String title, String content, boolean isScheduled, String timeHHmm) throws SQLException {
         if (title == null || title.trim().isEmpty() || content == null || content.trim().isEmpty()) {
             throw new IllegalArgumentException("공지 제목과 내용을 모두 입력하세요.");
         }
@@ -677,6 +683,15 @@ public class ShuttleAdminService {
             }
             if (!valid) throw new IllegalArgumentException("예약 발송 시간을 HH:mm 형식(00:00~23:59)으로 입력하세요. 입력값: " + timeHHmm);
         }
-        dao.insertNotice(title.trim(), content.trim(), isScheduled, time);
+        return dao.insertNotice(title.trim(), content.trim(), isScheduled, time);
+    }
+
+    public BoardDAO.NoticeRow getNotice(int noticeId) throws SQLException {
+        return boardDao.selectNotice(noticeId);
+    }
+
+    /** 예약 시각이 된(지난) 미발송 예약 공지를 발송 처리하고 그 공지들을 돌려줌 */
+    public List<BoardDAO.NoticeRow> releaseDueNotices() throws SQLException {
+        return boardDao.releaseDueNotices();
     }
 }

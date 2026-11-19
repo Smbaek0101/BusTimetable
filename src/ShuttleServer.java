@@ -41,6 +41,8 @@ public class ShuttleServer {
 
     /** 로그인 중인 기사의 운행 시간을 확인하는 주기(초) */
     static final int SHIFT_CHECK_SECONDS = 30;
+    /** 예약 공지 발송 시각을 확인하는 주기(초) */
+    static final int NOTICE_CHECK_SECONDS = 60;
 
     private final ShuttleAdminService service;
     private final RequestRouter router;
@@ -94,6 +96,8 @@ public class ShuttleServer {
         });
         shiftChecker.scheduleWithFixedDelay(this::checkDriverShifts,
                 SHIFT_CHECK_SECONDS, SHIFT_CHECK_SECONDS, TimeUnit.SECONDS);
+        // 예약 공지: 시작하자마자 한 번(서버가 꺼져 있던 동안 시각이 지난 공지) + 1분마다
+        shiftChecker.scheduleWithFixedDelay(this::sendDueNotices, 0, NOTICE_CHECK_SECONDS, TimeUnit.SECONDS);
 
         log("서버 시작: 포트 " + PORT + " / 접속 주소 " + String.join(", ", localIPv4Addresses()));
         fireState();
@@ -192,6 +196,54 @@ public class ShuttleServer {
                 log("운행 시간 확인 오류 (" + driverId + "): " + e.getMessage());
             }
         }
+    }
+
+    // ------------------------------------------------------------------
+    // 5단계 실시간 알림 (명세서 9장)
+    // ------------------------------------------------------------------
+
+    /** 공지 1건을 접속 중인 모든 앱에 NOTICE_PUSH 로 보냄 (관리자 [즉시 공지 등록]) */
+    public void pushNotice(int noticeId) {
+        if (!isRunning()) return;
+        try {
+            BoardDAO.NoticeRow n = service.getNotice(noticeId);
+            if (n == null) return;
+            broadcast("NOTICE_PUSH", RequestRouter.noticeJson(n));
+            log("공지 알림 발송: " + n.title + " (" + helloCount() + "명)");
+        } catch (Exception e) {
+            log("공지 알림 발송 오류: " + e.getMessage());
+        }
+    }
+
+    /** 예약 시각이 된 공지를 발송 처리하고 NOTICE_PUSH 로 보냄 (1분마다) */
+    void sendDueNotices() {
+        try {
+            for (BoardDAO.NoticeRow n : service.releaseDueNotices()) {
+                broadcast("NOTICE_PUSH", RequestRouter.noticeJson(n));
+                log("예약 공지 발송: " + n.title + " (" + helloCount() + "명)");
+            }
+        } catch (Exception e) {
+            log("예약 공지 확인 오류: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 관리자가 시간표나 기사 배정을 바꿨음을 알림 → 앱은 시간표·운행 목록을 다시 받는다.
+     * routeName 이 null 이면 노선을 특정하지 않음(모든 노선 다시 받기).
+     */
+    public void notifyScheduleUpdated(String routeName) {
+        if (!isRunning()) return;
+        JsonObject data = new JsonObject();
+        if (routeName != null) data.addProperty("routeName", routeName);
+        else data.add("routeName", com.google.gson.JsonNull.INSTANCE);
+        broadcast("SCHEDULE_UPDATED", data);
+        log("시간표 변경 알림 발송" + (routeName != null ? ": " + routeName : "") + " (" + helloCount() + "명)");
+    }
+
+    private int helloCount() {
+        int n = 0;
+        for (ClientHandler c : clients) if (c.isHelloDone()) n++;
+        return n;
     }
 
     /** HELLO 를 마친 모든 연결에 이벤트 전송 (5단계 실시간 알림에서 사용) */

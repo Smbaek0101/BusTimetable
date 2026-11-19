@@ -54,6 +54,11 @@ final class BusRefresh<T> {
         if (active && !running) requestRefresh();
     }
 
+    /** 서버 실시간 알림으로 새로 고칠 때: 불러오는 중이면 끝난 뒤 한 번 더 */
+    void refreshFromEvent() {
+        if (active) requestRefresh();
+    }
+
     void close() {
         stop();
         worker.shutdown();

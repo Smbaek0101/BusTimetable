@@ -28,7 +28,7 @@
 
     <!-- 버스 정보 표시 -->
     <string name="bus_schedule_source">시간표 불러오는 중…</string>
-    <string name="bus_schedule_source_server">관리자 시간표 기준 · 실시간 좌석 정보 준비 중</string>
+    <string name="bus_schedule_source_server">관리자 시간표 기준 · 기사 보고 시 좌석·위치 바로 반영</string>
     <string name="bus_schedule_source_offline">서버에 연결할 수 없어 앱에 저장된 예비 시간표를 표시합니다</string>
     <string name="bus_refresh_countdown">자동 갱신까지 %1$d초</string>
     <string name="bus_refresh_loading">조회 중…</string>
@@ -160,4 +160,10 @@
     <!-- 기사 로그인 검증 -->
     <string name="login_id_required">아이디를 입력해 주세요</string>
     <string name="login_password_required">비밀번호를 입력해 주세요</string>
+    <!-- 5단계 실시간 알림 -->
+    <string name="notice_channel_name">관리자 공지</string>
+    <string name="notice_channel_description">셔틀버스 관리자가 등록한 공지를 바로 알려 줍니다</string>
+    <string name="notice_push_title">[셔틀 공지] %1$s</string>
+    <string name="notice_author_admin">관리자</string>
+    <string name="driver_schedule_updated">관리자가 시간표·배정을 변경해 운행 목록을 다시 불러왔습니다</string>
 </resources>

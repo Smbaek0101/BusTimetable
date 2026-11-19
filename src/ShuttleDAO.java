@@ -894,10 +894,11 @@ public class ShuttleDAO {
         }
     }
 
-    public void insertNotice(String title, String content, boolean isScheduled, String scheduledTime) throws SQLException {
+    /** 공지 등록. 새 공지 번호를 돌려줌 (즉시 공지는 앱에 바로 알림을 보내야 하므로) */
+    public int insertNotice(String title, String content, boolean isScheduled, String scheduledTime) throws SQLException {
         String sql = "INSERT INTO notice (title, content, is_scheduled, scheduled_time, is_sent) VALUES (?, ?, ?, ?, ?)";
         try (Connection conn = DBConnectionManager.getConnection();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+             PreparedStatement pstmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             pstmt.setString(1, title);
             pstmt.setString(2, content);
             pstmt.setInt(3, isScheduled ? 1 : 0);
@@ -909,6 +910,9 @@ public class ShuttleDAO {
                 pstmt.setInt(5, 1);
             }
             pstmt.executeUpdate();
+            try (ResultSet keys = pstmt.getGeneratedKeys()) {
+                return keys.next() ? keys.getInt(1) : -1;
+            }
         }
     }
 }

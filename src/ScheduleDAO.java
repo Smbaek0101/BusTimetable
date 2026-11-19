@@ -31,6 +31,7 @@ public class ScheduleDAO {
 
     /** 방향별 구간 정거장 1개 */
     public static class LegStop {
+        public String station;       // DB 정거장 이름 (운행 보고와 맞춰 볼 때 사용)
         public String name;          // 화면용 이름 ("(출발)/(도착)" 제거)
         public String time;          // 정시가 있으면 HH:mm
         public boolean stop;         // false = 정차하지 않는 경유지
@@ -41,6 +42,12 @@ public class ScheduleDAO {
         public String departure;     // HH:mm
         public String arrival;       // HH:mm (없으면 null)
         public final List<LegStop> stops = new ArrayList<>();
+
+        // 기사 운행 보고(오늘)로 채우는 실시간 정보. 보고가 없으면 liveStopIndex = null
+        public Integer liveStopIndex;   // 최근 도착 정거장 위치 (-1 = 아직 이 구간에 오지 않음)
+        public Integer livePassengers;  // 이 구간을 지금 달리는 중일 때만
+        public Integer liveCapacity;
+        public String liveUpdatedAt;
     }
 
     public static class ScheduleTrip {
@@ -219,6 +226,7 @@ public class ScheduleDAO {
         leg.direction = direction;
         for (ShuttleDTO.TripStop s : stops) {
             LegStop ls = new LegStop();
+            ls.station = s.stationName;
             ls.name = displayName(s.stationName);
             ls.time = "SCHEDULED".equals(s.status) ? s.time : null;
             ls.stop = !"PASS_THROUGH".equals(s.status);
@@ -229,6 +237,49 @@ public class ScheduleDAO {
             }
         }
         if (leg.departure != null) t.legs.add(leg);   // 정시가 하나도 없는 구간은 화면에 표시할 출발 시각이 없으므로 제외
+    }
+
+    /**
+     * 오늘 운행 보고(operation_log)를 구간에 붙인다. 회차의 가장 최근 보고 기준.
+     * 보고된 정거장이 들어 있는 구간 = 지금 달리는 구간(인원·정원·위치),
+     * 그보다 앞 구간 = 지나감(위치 = 마지막 정거장), 뒤 구간 = 아직 오지 않음(위치 -1).
+     * 회차 지점처럼 두 구간에 모두 있는 정거장이면 뒤(등교) 구간을 시작한 것으로 본다.
+     */
+    public static void attachLive(Schedule schedule, Map<String, ShuttleDTO.OperationReport> reports) {
+        for (ScheduleTrip t : schedule.trips) {
+            ShuttleDTO.OperationReport latest = null;
+            for (int seq = 1; seq <= Math.max(1, t.busCount); seq++) {
+                ShuttleDTO.OperationReport r = reports.get(t.dispatchId + "-" + seq);
+                if (r != null && (latest == null || r.updatedAt.compareTo(latest.updatedAt) > 0)) latest = r;
+            }
+            if (latest == null || t.legs.isEmpty()) continue;
+
+            int current = 0;
+            int currentIndex = -1;
+            for (int i = 0; i < t.legs.size(); i++) {
+                List<LegStop> stops = t.legs.get(i).stops;
+                for (int k = 0; k < stops.size(); k++) {
+                    if (stops.get(k).station.equals(latest.stationName)) {
+                        current = i;
+                        currentIndex = k;
+                        break;
+                    }
+                }
+            }
+            for (int i = 0; i < t.legs.size(); i++) {
+                Leg leg = t.legs.get(i);
+                leg.liveUpdatedAt = latest.updatedAt;
+                if (i < current) {
+                    leg.liveStopIndex = leg.stops.size() - 1;
+                } else if (i > current) {
+                    leg.liveStopIndex = -1;
+                } else {
+                    leg.liveStopIndex = currentIndex;
+                    leg.livePassengers = latest.passengers;
+                    leg.liveCapacity = latest.capacity;
+                }
+            }
+        }
     }
 
     /** "아산캠퍼스(출발)" → "아산캠퍼스", "천안역(출발)" → "천안역" */

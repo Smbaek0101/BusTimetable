@@ -358,7 +358,7 @@ public class AdminDashboardFrame extends JFrame {
             try {
                 // 임시 배정(날짜별) / 영구 변경(기본 담당) 선택 + 시간 겹침 경고
                 new DriverAssignDialog(this, adminService, dispatchId, turnText, busCount,
-                        this::refreshScheduleTable).setVisible(true);
+                        this::onScheduleChanged).setVisible(true);
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "기사 배정 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
             }
@@ -370,7 +370,7 @@ public class AdminDashboardFrame extends JFrame {
                 return;
             }
             ScheduleAddDialog dialog = new ScheduleAddDialog(
-                    this, adminService, selectedDayType, selectedRoute, this::refreshScheduleTable
+                    this, adminService, selectedDayType, selectedRoute, this::onScheduleChanged
             );
             dialog.setVisible(true);
         });
@@ -396,7 +396,7 @@ public class AdminDashboardFrame extends JFrame {
                 try {
                     adminService.deleteScheduleRow(dispatchId);
                     JOptionPane.showMessageDialog(this, "삭제 및 ID/순번 재정렬이 완료되었습니다.");
-                    refreshScheduleTable();
+                    onScheduleChanged();
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(this, "삭제 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
                 }
@@ -410,7 +410,7 @@ public class AdminDashboardFrame extends JFrame {
                 }
                 adminService.saveScheduleFromTable(scheduleTableModel);
                 JOptionPane.showMessageDialog(this, "수정된 시간표가 DB에 저장되었습니다.");
-                refreshScheduleTable();
+                onScheduleChanged();
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "저장 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
             }
@@ -440,6 +440,12 @@ public class AdminDashboardFrame extends JFrame {
         }
         activeBtn.setBackground(new Color(52, 73, 94));
         activeBtn.setForeground(Color.WHITE);
+    }
+
+    /** 시간표·기사 배정을 바꾼 뒤: 표를 다시 그리고 접속 중인 앱에 SCHEDULE_UPDATED 알림 */
+    private void onScheduleChanged() {
+        refreshScheduleTable();
+        shuttleServer.notifyScheduleUpdated(null);
     }
 
     private void refreshScheduleTable() {
@@ -552,7 +558,7 @@ public class AdminDashboardFrame extends JFrame {
                 try {
                     adminService.removeDriverAndBus(driverId);
                     refreshDriverBusTable();
-                    refreshScheduleTable();
+                    onScheduleChanged();   // 삭제된 기사의 배정이 빠지므로 앱에도 알림
                     JOptionPane.showMessageDialog(this, "기사와 전담 차량이 동시에 삭제되었습니다.");
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(this, "삭제 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
@@ -689,7 +695,8 @@ public class AdminDashboardFrame extends JFrame {
 
         btnNow.addActionListener(e -> {
             try {
-                adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), false, null);
+                int noticeId = adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), false, null);
+                shuttleServer.pushNotice(noticeId);   // 접속 중인 앱에 바로 알림 (NOTICE_PUSH)
                 JOptionPane.showMessageDialog(this, "공지가 즉시 등록되었습니다.");
                 txtTitle.setText("");
                 contentArea.setText("");
@@ -701,7 +708,11 @@ public class AdminDashboardFrame extends JFrame {
             try {
                 String time = txtTime.getText().trim();
                 adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), true, time);
-                JOptionPane.showMessageDialog(this, "공지가 " + time + " 예약 발송으로 등록되었습니다.");
+                // 서버가 1분마다 확인해 그 시각이 되면 앱에 알림. 이미 지난 시각이면 다음 날 같은 시각에 발송
+                String hhmm = time.length() == 4 ? "0" + time : time;
+                boolean tomorrow = java.time.LocalTime.parse(hhmm).isBefore(java.time.LocalTime.now());
+                JOptionPane.showMessageDialog(this, "공지가 " + (tomorrow ? "내일 " : "오늘 ") + hhmm
+                        + " 예약 발송으로 등록되었습니다.\n(앱 연동 서버가 실행 중이어야 그 시각에 앱에 알림이 갑니다.)");
                 txtTitle.setText("");
                 contentArea.setText("");
             } catch (Exception ex) {

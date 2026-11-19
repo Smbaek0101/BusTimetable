@@ -134,6 +134,11 @@ public class ShuttleDTO {
         public String stationName;
         public String status;
         public String updatedAt;      // yyyy-MM-dd HH:mm:ss
+        public Integer capacity;      // 보고한 차량 정원 (없으면 null)
+        public int dispatchId;
+        public int vehicleSeq;
+        public String routeName;
+        public int turnNumber;
     }
 
     // 5-4. 배정 슬롯(회차 × 호차)의 기본 담당과 특정 날짜 임시 배정

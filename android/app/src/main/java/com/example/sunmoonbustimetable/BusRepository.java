@@ -121,11 +121,32 @@ final class BusRepository {
                 String key = prefix + "-" + t.getInt("turn") + "-"
                         + ("TO_CAMPUS".equals(leg.getString("direction")) ? "in" : "out");
                 long departureAt = dateFormat("yyyy-MM-dd HH:mm").parse(dateKey + " " + leg.getString("departure")).getTime();
-                trips.add(new BusTrip(dateKey + "/" + route.key + "/" + key, departureAt, stops, "", null, null, -1));
+                // 오늘 기사 보고로 만든 실시간 정보: 최근 도착 정거장, 이 구간을 달리는 중이면 인원·정원
+                JSONObject live = leg.optJSONObject("live");
+                Integer capacity = null, passengers = null;
+                int recentStop = -1;
+                if (live != null) {
+                    recentStop = live.optInt("stopIndex", -1);
+                    if (!live.isNull("capacity")) capacity = live.getInt("capacity");
+                    if (!live.isNull("passengers")) passengers = live.getInt("passengers");
+                }
+                trips.add(new BusTrip(dateKey + "/" + route.key + "/" + key, departureAt, stops, "",
+                        capacity, passengers, recentStop));
             }
         }
         trips.sort(Comparator.comparingLong(trip -> trip.departureAt));
         return trips;
+    }
+
+    /** 관리자가 시간표를 바꿨을 때(SCHEDULE_UPDATED) 노선 이름 목록도 다시 받도록 */
+    static void clearRouteCache() {
+        routeNames = null;
+    }
+
+    /** 서버 알림의 노선 이름(예: 천안역_평일)이 이 노선 것인지. 노선 이름이 없으면(전체 변경) true */
+    static boolean isForLine(JSONObject data, BusRoute route) {
+        if (data == null || data.isNull("routeName")) return true;
+        return data.optString("routeName").startsWith(route.line + "_");
     }
 
     private static String findRouteName(ShuttleClient client, String line, String dayType) throws IOException, JSONException {

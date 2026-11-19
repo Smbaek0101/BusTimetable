@@ -31,15 +31,22 @@ public class MainActivity extends AppCompatActivity {
             return insets;
         });
 
-        // 공지·분실물·건의는 로그인 없이 서버를 쓰므로 앱 시작 때 근처 기기(로컬 네트워크) 권한 요청
-        if (savedInstanceState == null && LocalNetworkPermission.isNeeded(this)) {
-            localNetworkPermission.launch(LocalNetworkPermission.PERMISSION);
+        // 관리자 공지 실시간 알림 (앱이 켜져 있는 동안)
+        NoticeNotifier.install(this);
+
+        // 공지·분실물·건의는 로그인 없이 서버를 쓰므로 앱 시작 때 근처 기기(로컬 네트워크) 권한,
+        // 공지 알림을 띄우기 위한 알림 권한(Android 13 이상)을 한 번에 요청
+        if (savedInstanceState == null) {
+            java.util.List<String> needed = new java.util.ArrayList<>();
+            if (LocalNetworkPermission.isNeeded(this)) needed.add(LocalNetworkPermission.PERMISSION);
+            if (NoticeNotifier.isPermissionNeeded(this)) needed.add(NoticeNotifier.PERMISSION);
+            if (!needed.isEmpty()) startupPermissions.launch(needed.toArray(new String[0]));
         }
     }
 
-    private final ActivityResultLauncher<String> localNetworkPermission =
-            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
-                if (!granted) {
+    private final ActivityResultLauncher<String[]> startupPermissions =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                if (Boolean.FALSE.equals(result.get(LocalNetworkPermission.PERMISSION))) {
                     Toast.makeText(this, R.string.login_local_network_denied, Toast.LENGTH_LONG).show();
                 }
             });

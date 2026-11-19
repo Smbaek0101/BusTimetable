@@ -44,14 +44,26 @@ public class BusDetailActivity extends AppCompatActivity {
         setupRefresh(getIntent().getStringExtra(EXTRA_TRIP_ID));
     }
 
+    private BusRoute route;
+
+    // 서버 실시간 알림: 이 노선의 기사 보고·시간표 변경 → 바로 새로 고침
+    private final ShuttleClient.EventListener serverEvents = (event, data) -> {
+        if (("BUS_STATUS".equals(event) || "SCHEDULE_UPDATED".equals(event))
+                && (route == null || BusRepository.isForLine(data, route))) {
+            refresh.refreshFromEvent();
+        }
+    };
+
     @Override
     protected void onResume() {
         super.onResume();
         refresh.start();
+        ShuttleClient.getInstance().addEventListener(serverEvents);
     }
 
     @Override
     protected void onPause() {
+        ShuttleClient.getInstance().removeEventListener(serverEvents);
         refresh.stop();
         super.onPause();
     }
@@ -81,6 +93,9 @@ public class BusDetailActivity extends AppCompatActivity {
 
     private void setupRefresh(String tripId) {
         BusRepository repository = new BusRepository(this);
+        // 운행 ID "날짜/노선키/회차키" 에서 노선 (실시간 알림 거르기용)
+        String[] parts = tripId == null ? new String[0] : tripId.split("/");
+        route = parts.length >= 2 ? BusRoute.fromKey(parts[1]) : null;
         refresh = new BusRefresh<>(new DataCallback<BusTrip>() {
             @Override
             public void onSuccess(BusTrip trip) {

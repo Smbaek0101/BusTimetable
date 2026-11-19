@@ -474,25 +474,45 @@ public class DriverTripDAO {
 
     /** 그날의 운행 보고 전체. key = "회차ID-호차" */
     public Map<String, ShuttleDTO.OperationReport> selectReports(LocalDate date) throws SQLException {
-        String sql = "SELECT ol.dispatch_id, ol.vehicle_seq, ol.current_passengers, s.station_name, ol.status, " +
-                "       DATE_FORMAT(ol.updated_at, '%Y-%m-%d %H:%i:%s') AS updated " +
-                "FROM operation_log ol LEFT JOIN station s ON ol.current_station_id = s.station_id " +
-                "WHERE ol.operation_date = ?";
         Map<String, ShuttleDTO.OperationReport> map = new HashMap<>();
+        for (ShuttleDTO.OperationReport r : selectReportList(date, null)) {
+            map.put(r.dispatchId + "-" + r.vehicleSeq, r);
+        }
+        return map;
+    }
+
+    /** 그날의 운행 보고 목록 (노선 이름을 주면 그 노선만), 노선·회차 순. 학생 GET_BUS_STATUS 용 */
+    public List<ShuttleDTO.OperationReport> selectReportList(LocalDate date, String routeName) throws SQLException {
+        String sql = "SELECT ol.dispatch_id, ol.vehicle_seq, ol.current_passengers, s.station_name, ol.status, " +
+                "       DATE_FORMAT(ol.updated_at, '%Y-%m-%d %H:%i:%s') AS updated, b.capacity, " +
+                "       r.route_name, d.turn_number " +
+                "FROM operation_log ol " +
+                "JOIN dispatch d ON ol.dispatch_id = d.dispatch_id JOIN route r ON d.route_id = r.route_id " +
+                "LEFT JOIN station s ON ol.current_station_id = s.station_id " +
+                "LEFT JOIN bus b ON ol.bus_id = b.bus_id " +
+                "WHERE ol.operation_date = ?" + (routeName != null ? " AND r.route_name = ?" : "") +
+                " ORDER BY r.route_id, d.turn_number, ol.vehicle_seq";
+        List<ShuttleDTO.OperationReport> list = new ArrayList<>();
         try (Connection conn = DBConnectionManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setObject(1, date);
+            if (routeName != null) ps.setString(2, routeName);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     ShuttleDTO.OperationReport r = new ShuttleDTO.OperationReport();
+                    r.dispatchId = rs.getInt("dispatch_id");
+                    r.vehicleSeq = rs.getInt("vehicle_seq");
                     r.passengers = rs.getInt("current_passengers");
                     r.stationName = rs.getString("station_name");
                     r.status = rs.getString("status");
                     r.updatedAt = rs.getString("updated");
-                    map.put(rs.getInt("dispatch_id") + "-" + rs.getInt("vehicle_seq"), r);
+                    r.capacity = (Integer) rs.getObject("capacity");
+                    r.routeName = rs.getString("route_name");
+                    r.turnNumber = rs.getInt("turn_number");
+                    list.add(r);
                 }
             }
         }
-        return map;
+        return list;
     }
 }

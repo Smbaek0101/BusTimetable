@@ -19,7 +19,7 @@ import java.util.Set;
 public class RequestRouter {
 
     /** 명세서에는 있지만 아직 구현하지 않은 명령 (2~4단계) */
-    private static final Set<String> PLANNED_COMMANDS = Set.of("GET_BUS_STATUS");
+    private static final Set<String> PLANNED_COMMANDS = Set.of();
     private static final Set<String> DAY_CODES = Set.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
 
     private static final Set<String> POST_CATEGORIES = Set.of("INQUIRY", "LOST_ITEM", "ETC");
@@ -61,6 +61,8 @@ public class RequestRouter {
                     return getSchedule(data);
                 case "GET_SERVICE_DAY":
                     return getServiceDay(data);
+                case "GET_BUS_STATUS":
+                    return getBusStatus(data);
                 case "GET_NOTICES":
                     return getNotices(data);
                 case "GET_POSTS":
@@ -315,7 +317,46 @@ public class RequestRouter {
                 bus != null ? (Integer) bus[0] : null, station, passengers, status);
         server.log(client.describe() + " 운행 보고: " + lineOf(mine.routeName) + " " + mine.turnNumber + "회 "
                 + passengers + "명" + (station != null ? " @ " + station : ""));
+
+        // 접속 중인 모든 앱(학생 화면)에 실시간 현황 전달 (명세서 9장 BUS_STATUS = GET_BUS_STATUS 항목)
+        saved.dispatchId = dispatchId;
+        saved.vehicleSeq = vehicleSeq;
+        saved.routeName = mine.routeName;
+        saved.turnNumber = mine.turnNumber;
+        saved.capacity = bus != null ? (Integer) bus[1] : null;
+        server.broadcast("BUS_STATUS", busStatusJson(saved));
         return reportJson(saved);
+    }
+
+    /** 오늘 기사 보고가 들어온 버스 현황 (학생용: 기사 이름·차량번호 제외) */
+    private JsonObject getBusStatus(JsonObject data) throws SQLException {
+        String routeName = ClientHandler.getString(data, "routeName");
+        JsonArray arr = new JsonArray();
+        for (ShuttleDTO.OperationReport r : service.getReportList(LocalDate.now(), routeName)) arr.add(busStatusJson(r));
+        JsonObject res = new JsonObject();
+        res.add("buses", arr);
+        return res;
+    }
+
+    static JsonObject busStatusJson(ShuttleDTO.OperationReport r) {
+        JsonObject o = new JsonObject();
+        o.addProperty("dispatchId", r.dispatchId);
+        o.addProperty("vehicleSeq", r.vehicleSeq);
+        o.addProperty("routeName", r.routeName);
+        o.addProperty("turn", r.turnNumber);
+        o.addProperty("status", r.status);
+        o.addProperty("passengers", r.passengers);
+        if (r.capacity != null) {
+            o.addProperty("capacity", r.capacity);
+            o.addProperty("remainingSeats", Math.max(0, r.capacity - r.passengers));
+        } else {
+            o.add("capacity", JsonNull.INSTANCE);
+            o.add("remainingSeats", JsonNull.INSTANCE);
+        }
+        if (r.stationName != null) o.addProperty("station", r.stationName);
+        else o.add("station", JsonNull.INSTANCE);
+        o.addProperty("updatedAt", r.updatedAt);
+        return o;
     }
 
     // ------------------------------------------------------------------
@@ -355,6 +396,7 @@ public class RequestRouter {
 
         ScheduleDAO.Schedule schedule = service.getSchedule(routeName.trim(), day);
         if (schedule == null) throw new ApiException(ApiException.NOT_FOUND, "해당 노선이 없습니다: " + routeName);
+        ScheduleDAO.attachLive(schedule, service.getReports(LocalDate.now()));   // 오늘 기사 보고 → 실시간 좌석·위치
 
         JsonArray stations = new JsonArray();
         schedule.stations.forEach(stations::add);
@@ -404,6 +446,19 @@ public class RequestRouter {
                     ls.add(so);
                 }
                 lo.add("stops", ls);
+                // 오늘 기사 보고로 만든 실시간 정보 (보고가 없으면 null)
+                if (l.liveStopIndex == null) {
+                    lo.add("live", JsonNull.INSTANCE);
+                } else {
+                    JsonObject live = new JsonObject();
+                    live.addProperty("stopIndex", l.liveStopIndex);
+                    if (l.livePassengers != null) live.addProperty("passengers", l.livePassengers);
+                    else live.add("passengers", JsonNull.INSTANCE);
+                    if (l.liveCapacity != null) live.addProperty("capacity", l.liveCapacity);
+                    else live.add("capacity", JsonNull.INSTANCE);
+                    live.addProperty("updatedAt", l.liveUpdatedAt);
+                    lo.add("live", live);
+                }
                 legs.add(lo);
             }
             o.add("legs", legs);
@@ -457,17 +512,20 @@ public class RequestRouter {
 
     private JsonObject getNotices(JsonObject data) throws SQLException {
         JsonArray arr = new JsonArray();
-        for (BoardDAO.NoticeRow n : service.getSentNotices(readLimit(data))) {
-            JsonObject o = new JsonObject();
-            o.addProperty("noticeId", n.noticeId);
-            o.addProperty("title", n.title);
-            o.addProperty("content", n.content);
-            o.addProperty("createdAt", n.createdAt);
-            arr.add(o);
-        }
+        for (BoardDAO.NoticeRow n : service.getSentNotices(readLimit(data))) arr.add(noticeJson(n));
         JsonObject res = new JsonObject();
         res.add("notices", arr);
         return res;
+    }
+
+    /** 공지 1건 (GET_NOTICES 항목 = NOTICE_PUSH 이벤트 data) */
+    static JsonObject noticeJson(BoardDAO.NoticeRow n) {
+        JsonObject o = new JsonObject();
+        o.addProperty("noticeId", n.noticeId);
+        o.addProperty("title", n.title);
+        o.addProperty("content", n.content);
+        o.addProperty("createdAt", n.createdAt);
+        return o;
     }
 
     private JsonObject getPosts(JsonObject data) throws ApiException, SQLException {

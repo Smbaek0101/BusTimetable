@@ -52,6 +52,54 @@ public class BoardDAO {
         return list;
     }
 
+    public NoticeRow selectNotice(int noticeId) throws SQLException {
+        String sql = "SELECT notice_id, title, content, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created " +
+                "FROM notice WHERE notice_id = ?";
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, noticeId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return null;
+                NoticeRow n = new NoticeRow();
+                n.noticeId = rs.getInt("notice_id");
+                n.title = rs.getString("title");
+                n.content = rs.getString("content");
+                n.createdAt = rs.getString("created");
+                return n;
+            }
+        }
+    }
+
+    /**
+     * 예약 시각이 된 미발송 예약 공지를 발송 완료(is_sent = 1)로 바꾸고 그 공지들을 돌려준다.
+     * 예약 시각(scheduled_time)은 시각만 있으므로 "등록한 날 + 그 시각"에 보낸다.
+     * 등록할 때 이미 지난 시각이었다면(예: 21:00 에 08:00 예약) 다음 날 그 시각에 보낸다.
+     */
+    public List<NoticeRow> releaseDueNotices() throws SQLException {
+        String dueSql = "SELECT notice_id FROM notice WHERE is_scheduled = 1 AND is_sent = 0 AND scheduled_time IS NOT NULL " +
+                "AND TIMESTAMP(DATE(created_at), scheduled_time) " +
+                "    + INTERVAL IF(scheduled_time < TIME(created_at), 1, 0) DAY <= NOW() ORDER BY notice_id";
+        List<Integer> ids = new ArrayList<>();
+        try (Connection conn = DBConnectionManager.getConnection()) {
+            try (PreparedStatement ps = conn.prepareStatement(dueSql);
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) ids.add(rs.getInt(1));
+            }
+            try (PreparedStatement ps = conn.prepareStatement("UPDATE notice SET is_sent = 1 WHERE notice_id = ? AND is_sent = 0")) {
+                for (int id : ids) {
+                    ps.setInt(1, id);
+                    ps.executeUpdate();
+                }
+            }
+        }
+        List<NoticeRow> list = new ArrayList<>();
+        for (int id : ids) {
+            NoticeRow n = selectNotice(id);
+            if (n != null) list.add(n);
+        }
+        return list;
+    }
+
     /**
      * 게시글 목록 (본문 제외), 최신순. category 가 null 이면 전체, beforeId 가 null 이면 처음부터.
      * limit + 1 개를 읽어 다음 페이지가 있는지 판단할 수 있게 그대로 돌려준다.
