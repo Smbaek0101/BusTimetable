@@ -23,6 +23,7 @@ public class AdminDashboardFrame extends JFrame {
     private String selectedSortBy = "순번순";
 
     private final ShuttleAdminService adminService = new ShuttleAdminService();
+    private final ShuttleServer shuttleServer = new ShuttleServer(adminService);
 
     public AdminDashboardFrame() {
         setTitle("(가제) 관리자 모드 - 버스 관리 시스템");
@@ -50,11 +51,13 @@ public class AdminDashboardFrame extends JFrame {
         JButton btnBusAndDriver = createSidebarButton("■ 버스 / 기사 통합 관리");
         JButton btnBoard = createSidebarButton("■ 게시글 관리");
         JButton btnNotice = createSidebarButton("■ 학생 공지 (타이머)");
+        JButton btnServer = createSidebarButton("■ 앱 연동 서버");
 
         sidebar.add(btnDbSchedule);
         sidebar.add(btnBusAndDriver);
         sidebar.add(btnBoard);
         sidebar.add(btnNotice);
+        sidebar.add(btnServer);
         add(sidebar, BorderLayout.WEST);
 
         cardLayout = new CardLayout();
@@ -64,8 +67,32 @@ public class AdminDashboardFrame extends JFrame {
         mainContentPanel.add(createBusAndDriverPanel(), "BUS_DRIVER");
         mainContentPanel.add(createBoardPanel(), "BOARD");
         mainContentPanel.add(createNoticeTimerPanel(), "NOTICE");
+        mainContentPanel.add(createServerPanel(), "SERVER");
 
         add(mainContentPanel, BorderLayout.CENTER);
+
+        btnServer.addActionListener(e -> cardLayout.show(mainContentPanel, "SERVER"));
+
+        // 관리자 프로그램을 켜면 앱 연동 서버도 자동으로 시작 (실패하면 안내 후 [서버 시작] 버튼으로 다시 시도)
+        SwingUtilities.invokeLater(() -> {
+            try {
+                shuttleServer.start();
+            } catch (java.io.IOException ex) {
+                JOptionPane.showMessageDialog(this,
+                        "앱 연동 서버를 자동으로 시작하지 못했습니다: " + ex.getMessage()
+                                + "\n(포트 " + ShuttleServer.PORT + " 를 다른 프로그램이 쓰고 있는지 확인한 뒤,"
+                                + "\n [앱 연동 서버] 메뉴에서 [서버 시작]을 눌러 주세요.)",
+                        "서버 오류", JOptionPane.WARNING_MESSAGE);
+            }
+        });
+
+        // 창을 닫을 때 접속 중인 앱에 SERVER_SHUTDOWN 을 보내고 서버 정리
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                shuttleServer.stop();
+            }
+        });
 
         btnDbSchedule.addActionListener(e -> {
             refreshScheduleTable();
@@ -716,6 +743,104 @@ public class AdminDashboardFrame extends JFrame {
                 JOptionPane.showMessageDialog(this, "예약 등록 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
             }
         });
+        return panel;
+    }
+
+    // 앱 연동 서버: 시작/중지, 이 PC 주소(시연 때 앱 ServerConfig.HOST 값), 접속자 수, 통신 로그
+    private JPanel createServerPanel() {
+        JPanel panel = createBasePanel("■ 앱 연동 서버 (소켓)");
+
+        JPanel top = new JPanel(new BorderLayout(10, 8));
+
+        JPanel controlRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JButton btnStart = new JButton("▶ 서버 시작");
+        JButton btnStop = new JButton("■ 서버 중지");
+        btnStart.setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        btnStart.setBackground(new Color(46, 204, 113));
+        btnStart.setForeground(Color.WHITE);
+        btnStop.setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        btnStop.setEnabled(false);
+
+        JLabel lblStatus = new JLabel("상태: 중지됨");
+        lblStatus.setFont(new Font("맑은 고딕", Font.BOLD, 14));
+        JLabel lblClients = new JLabel("접속 중: 0명");
+        lblClients.setFont(new Font("맑은 고딕", Font.PLAIN, 14));
+
+        controlRow.add(btnStart);
+        controlRow.add(btnStop);
+        controlRow.add(Box.createHorizontalStrut(16));
+        controlRow.add(lblStatus);
+        controlRow.add(Box.createHorizontalStrut(16));
+        controlRow.add(lblClients);
+
+        JLabel lblAddress = new JLabel("<html>포트 <b>" + ShuttleServer.PORT + "</b> · 이 PC 주소: <b>"
+                + String.join(" / ", ShuttleServer.localIPv4Addresses()) + "</b><br>"
+                + "<font color='#596579'>같은 PC 의 에뮬레이터는 10.0.2.2, 다른 PC 는 위 주소를 앱 ServerConfig.HOST 에 넣습니다.</font></html>");
+        lblAddress.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+
+        top.add(controlRow, BorderLayout.NORTH);
+        top.add(lblAddress, BorderLayout.CENTER);
+
+        JTextArea logArea = new JTextArea();
+        logArea.setEditable(false);
+        logArea.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+        logArea.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        JScrollPane logScroll = new JScrollPane(logArea);
+        logScroll.setBorder(BorderFactory.createTitledBorder("통신 로그"));
+
+        JPanel center = new JPanel(new BorderLayout(0, 10));
+        center.add(top, BorderLayout.NORTH);
+        center.add(logScroll, BorderLayout.CENTER);
+        panel.add(center, BorderLayout.CENTER);
+
+        JButton btnClearLog = new JButton("로그 지우기");
+        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        bottom.add(btnClearLog);
+        panel.add(bottom, BorderLayout.SOUTH);
+
+        // 서버 스레드에서 오는 알림은 invokeLater 로 Swing 스레드에서 반영
+        shuttleServer.addListener(new ShuttleServer.Listener() {
+            @Override
+            public void onLog(String line) {
+                SwingUtilities.invokeLater(() -> {
+                    logArea.append(line + "\n");
+                    // 로그가 너무 길어지지 않도록 최근 1000줄만 유지
+                    int excess = logArea.getLineCount() - 1000;
+                    if (excess > 0) {
+                        try {
+                            logArea.replaceRange("", 0, logArea.getLineEndOffset(excess - 1));
+                        } catch (javax.swing.text.BadLocationException ignored) {
+                        }
+                    }
+                    logArea.setCaretPosition(logArea.getDocument().getLength());
+                });
+            }
+
+            @Override
+            public void onStateChanged(boolean running, int clientCount) {
+                SwingUtilities.invokeLater(() -> {
+                    lblStatus.setText(running ? "상태: 실행 중" : "상태: 중지됨");
+                    lblStatus.setForeground(running ? new Color(39, 174, 96) : Color.DARK_GRAY);
+                    lblClients.setText("접속 중: " + clientCount + "명");
+                    btnStart.setEnabled(!running);
+                    btnStop.setEnabled(running);
+                });
+            }
+        });
+
+        btnStart.addActionListener(e -> {
+            try {
+                shuttleServer.start();
+            } catch (java.io.IOException ex) {
+                JOptionPane.showMessageDialog(this,
+                        "서버를 시작하지 못했습니다: " + ex.getMessage()
+                                + "\n(포트 " + ShuttleServer.PORT + " 를 다른 프로그램이 쓰고 있는지 확인하세요.)",
+                        "서버 오류", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        btnStop.addActionListener(e -> shuttleServer.stop());
+        btnClearLog.addActionListener(e -> logArea.setText(""));
+
         return panel;
     }
 

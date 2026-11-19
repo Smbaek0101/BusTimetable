@@ -780,6 +780,46 @@ public class ShuttleDAO {
         }
     }
 
+    // 앱 기사 로그인: 해당 기사 ID 가 존재하는지 (대소문자까지 정확히 비교)
+    public boolean existsDriverId(String driverId) throws SQLException {
+        String sql = "SELECT driver_id FROM driver WHERE driver_id = ?";
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setString(1, driverId);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                while (rs.next()) {
+                    if (driverId.equals(rs.getString(1))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // 앱 기사 로그인: ID·비밀번호가 맞으면 기사 + 전담 버스 정보, 틀리면 null
+    // (전담 버스가 없으면 busId = 0, plateNumber = null)
+    public ShuttleDTO.DriverBusInfo authenticateDriver(String driverId, String password) throws SQLException {
+        String sql = "SELECT d.driver_id, d.password, d.name, d.phone, " +
+                "       b.bus_id, b.plate_number, b.capacity " +
+                "FROM driver d " +
+                "LEFT JOIN bus b ON d.driver_id = b.driver_id " +
+                "WHERE d.driver_id = ? AND d.password = ?";
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement pstmt = conn.prepareStatement(sql)) {
+            pstmt.setString(1, driverId);
+            pstmt.setString(2, password);
+            try (ResultSet rs = pstmt.executeQuery()) {
+                if (!rs.next()) return null;
+                // MySQL 기본 비교는 대소문자를 무시하므로 ID/비밀번호는 Java 에서 한 번 더 정확히 비교
+                if (!driverId.equals(rs.getString("driver_id")) || !password.equals(rs.getString("password"))) {
+                    return null;
+                }
+                return new ShuttleDTO.DriverBusInfo(
+                        rs.getString("driver_id"), null, rs.getString("name"), rs.getString("phone"),
+                        rs.getInt("bus_id"), rs.getString("plate_number"), rs.getInt("capacity"));
+            }
+        }
+    }
+
     public List<ShuttleDTO.DriverInfo> selectAllDrivers() throws SQLException {
         List<ShuttleDTO.DriverInfo> list = new ArrayList<>();
         String sql = "SELECT driver_id, password, name, phone FROM driver ORDER BY driver_id ASC";

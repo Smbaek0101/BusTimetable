@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 시간표 방향 필터 버튼 배경: 선택된 버튼만 진한 파랑 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/tab_selected" android:state_checked="true" />
+    <item android:color="#FFFFFF" />
+</selector>

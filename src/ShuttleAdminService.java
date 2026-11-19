@@ -92,6 +92,17 @@ public class ShuttleAdminService {
         return dao.selectAllDriverBusPairs();
     }
 
+    // 앱 기사 로그인 (소켓 서버 LOGIN). 실패하면 null
+    public ShuttleDTO.DriverBusInfo loginDriver(String driverId, String password) throws SQLException {
+        if (driverId == null || driverId.isBlank() || password == null || password.isEmpty()) return null;
+        return dao.authenticateDriver(driverId, password);
+    }
+
+    public boolean driverIdExists(String driverId) throws SQLException {
+        if (driverId == null || driverId.isBlank()) return false;
+        return dao.existsDriverId(driverId);
+    }
+
     public List<ShuttleDTO.DriverInfo> getAllDrivers() throws SQLException {
         return dao.selectAllDrivers();
     }

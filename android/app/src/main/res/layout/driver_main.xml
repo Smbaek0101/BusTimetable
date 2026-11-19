@@ -53,7 +53,9 @@
                     android:textColor="#FFFFFF"
                     android:textSize="15sp" />
 
+                <!-- 로그인한 기사 이름 · 전담 차량번호 (DriverActivity 에서 설정) -->
                 <TextView
+                    android:id="@+id/driver_mode_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"

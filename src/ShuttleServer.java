@@ -1,0 +1,180 @@
+import com.google.gson.JsonObject;
+
+import java.io.IOException;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+/**
+ * 관리자 프로그램 안에서 도는 소켓 서버. (소켓 통신 명세서 2장)
+ *  - 포트 5050, 모든 네트워크 주소(0.0.0.0)에서 접속을 받음 → 다른 PC 의 에뮬레이터도 접속 가능
+ *  - 접속 대기는 별도 스레드, 접속 1개당 ClientHandler 스레드 1개
+ *  - Swing 과 독립적: 화면은 Listener 로 로그·상태만 받아 표시
+ */
+public class ShuttleServer {
+
+    public static final int PORT = 5050;
+    public static final int PROTOCOL_VERSION = 1;
+
+    /** 화면에 로그와 상태를 알려주기 위한 콜백. 서버 스레드에서 호출되므로 Swing 쪽은 invokeLater 로 처리할 것 */
+    public interface Listener {
+        void onLog(String line);
+
+        void onStateChanged(boolean running, int clientCount);
+    }
+
+    private final RequestRouter router;
+    private final Set<ClientHandler> clients = ConcurrentHashMap.newKeySet();
+    private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+
+    private volatile ServerSocket serverSocket;
+    private Thread acceptThread;
+
+    public ShuttleServer(ShuttleAdminService service) {
+        this.router = new RequestRouter(this, service);
+    }
+
+    public void addListener(Listener listener) {
+        listeners.add(listener);
+    }
+
+    // ------------------------------------------------------------------
+    // 시작 / 중지
+    // ------------------------------------------------------------------
+
+    public synchronized void start() throws IOException {
+        if (isRunning()) return;
+        ServerSocket ss = new ServerSocket(PORT);   // 주소를 지정하지 않으면 모든 네트워크(0.0.0.0)에서 대기
+        serverSocket = ss;
+
+        acceptThread = new Thread(() -> acceptLoop(ss), "shuttle-server-accept");
+        acceptThread.setDaemon(true);
+        acceptThread.start();
+
+        log("서버 시작: 포트 " + PORT + " / 접속 주소 " + String.join(", ", localIPv4Addresses()));
+        fireState();
+    }
+
+    /** 서버 중지: 접속 중인 앱에 SERVER_SHUTDOWN 을 보내고 모든 연결을 닫는다 */
+    public synchronized void stop() {
+        if (!isRunning()) return;
+        JsonObject data = new JsonObject();
+        data.addProperty("message", "서버가 중지되었습니다.");
+        for (ClientHandler c : clients) {
+            if (c.isHelloDone()) c.sendEvent("SERVER_SHUTDOWN", data);
+            c.close("서버 중지");
+        }
+        try {
+            serverSocket.close();
+        } catch (IOException ignored) {
+        }
+        serverSocket = null;
+        log("서버 중지");
+        fireState();
+    }
+
+    public boolean isRunning() {
+        ServerSocket ss = serverSocket;
+        return ss != null && !ss.isClosed();
+    }
+
+    public int getClientCount() {
+        return clients.size();
+    }
+
+    private void acceptLoop(ServerSocket ss) {
+        while (!ss.isClosed()) {
+            try {
+                Socket socket = ss.accept();
+                socket.setTcpNoDelay(true);
+                ClientHandler handler = new ClientHandler(socket, this, router);
+                clients.add(handler);
+                log(handler.describe() + " 접속 (현재 " + clients.size() + "명)");
+                fireState();
+
+                Thread t = new Thread(handler, "shuttle-client-" + handler.describe());
+                t.setDaemon(true);
+                t.start();
+            } catch (SocketException e) {
+                break;   // stop() 에서 serverSocket.close() → accept() 가 SocketException 으로 빠져나옴
+            } catch (IOException e) {
+                log("접속 처리 오류: " + e.getMessage());
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // ClientHandler / RequestRouter 에서 호출
+    // ------------------------------------------------------------------
+
+    void onClientClosed(ClientHandler handler, String reason) {
+        if (clients.remove(handler)) {
+            log(handler.describe() + " 연결 종료: " + reason + " (현재 " + clients.size() + "명)");
+            fireState();
+        }
+    }
+
+    /** 같은 기사 ID 로 로그인해 있는 다른 연결을 GUEST 로 되돌리고 FORCE_LOGOUT 을 보낸다 */
+    void claimDriverSession(ClientHandler newOwner, String driverId) {
+        for (ClientHandler c : clients) {
+            if (c != newOwner && c.getRole() == ClientHandler.Role.DRIVER && driverId.equals(c.getDriverId())) {
+                JsonObject data = new JsonObject();
+                data.addProperty("reason", "다른 기기에서 로그인했습니다.");
+                c.sendEvent("FORCE_LOGOUT", data);
+                log(c.describe() + " 강제 로그아웃 (다른 기기에서 로그인)");
+                c.becomeGuest();
+            }
+        }
+    }
+
+    /** HELLO 를 마친 모든 연결에 이벤트 전송 (5단계 실시간 알림에서 사용) */
+    public void broadcast(String event, JsonObject data) {
+        for (ClientHandler c : clients) {
+            if (c.isHelloDone()) c.sendEvent(event, data);
+        }
+    }
+
+    void log(String message) {
+        String line = "[" + new SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(new Date()) + "] " + message;
+        for (Listener l : listeners) l.onLog(line);
+    }
+
+    private void fireState() {
+        boolean running = isRunning();
+        int count = clients.size();
+        for (Listener l : listeners) l.onStateChanged(running, count);
+    }
+
+    // ------------------------------------------------------------------
+    // 이 PC 의 IPv4 주소 (시연 때 앱 ServerConfig.HOST 에 넣을 값)
+    // ------------------------------------------------------------------
+
+    public static List<String> localIPv4Addresses() {
+        List<String> result = new ArrayList<>();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+                for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
+                    if (addr instanceof Inet4Address && !addr.isLinkLocalAddress()) {
+                        result.add(addr.getHostAddress() + " (" + ni.getDisplayName() + ")");
+                    }
+                }
+            }
+        } catch (SocketException ignored) {
+        }
+        if (result.isEmpty()) result.add("확인 불가");
+        return result;
+    }
+}

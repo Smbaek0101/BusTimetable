@@ -28,8 +28,10 @@ import java.util.Locale;
 
 public class DriverActivity extends AppCompatActivity {
 
-    // ===== 목업 기준 임시 값: 실제 데이터(시간표/정류장/차량) 연동 시 교체 =====
-    private static final int CAPACITY = 40;               // 정원 (32명 탑승 → 잔여 8석)
+    // 전담 버스가 없는 기사(LOGIN 응답 capacity = null)일 때 쓰는 기본 정원
+    private static final int DEFAULT_CAPACITY = 40;
+
+    // ===== 목업 기준 임시 값: 실제 데이터(시간표/정류장) 연동 시 교체 =====
     private static final int INITIAL_COUNT = 32;
     private static final String[] TRIPS = {
             "학교 → 역 / 09:00",
@@ -64,7 +66,19 @@ public class DriverActivity extends AppCompatActivity {
     private View nextStopButton;
     private TextView updatedAtView;
 
+    private int capacity = DEFAULT_CAPACITY;   // 로그인한 기사의 전담 버스 정원 (LOGIN 응답)
     private int passengerCount = INITIAL_COUNT;
+
+    // 서버 이벤트: 다른 기기 로그인(FORCE_LOGOUT) → 로그인 화면, 서버 중지 → 안내만 (자동 재접속)
+    private final ShuttleClient.EventListener serverEvents = (event, data) -> {
+        if ("FORCE_LOGOUT".equals(event)) {
+            Toast.makeText(this, data.optString("reason", getString(R.string.driver_force_logout)),
+                    Toast.LENGTH_LONG).show();
+            goToLogin();
+        } else if ("SERVER_SHUTDOWN".equals(event)) {
+            Toast.makeText(this, R.string.driver_server_shutdown, Toast.LENGTH_LONG).show();
+        }
+    };
     private int selectedTrip = 0;
     private int stopIndex = 0;          // STOPS 안에서 현재 정거장 위치 (0 = 출발지)
     private String updatedAt;
@@ -72,8 +86,23 @@ public class DriverActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // 로그인 세션이 없으면(앱이 재시작되어 메모리가 비워진 경우 등) 로그인 화면으로
+        ShuttleClient.DriverSession session = ShuttleClient.getInstance().getSession();
+        if (session == null) {
+            goToLogin();
+            return;
+        }
+        if (session.capacity != null && session.capacity > 0) capacity = session.capacity;
+
         WindowCompat.enableEdgeToEdge(getWindow());
         setContentView(R.layout.driver_main);
+
+        TextView modeLabel = findViewById(R.id.driver_mode_label);
+        modeLabel.setText(session.plateNumber != null
+                ? getString(R.string.driver_mode_format, session.name, session.plateNumber)
+                : getString(R.string.driver_mode_no_bus_format, session.name));
+        ShuttleClient.getInstance().addEventListener(serverEvents);
 
         // 키패드(ime)가 올라와도 입력창이 가려지지 않도록 ime 인셋까지 패딩에 반영
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.driver_main), (v, insets) -> {
@@ -86,11 +115,12 @@ public class DriverActivity extends AppCompatActivity {
         bindViews();
 
         if (savedInstanceState != null) {
-            passengerCount = savedInstanceState.getInt(STATE_COUNT, INITIAL_COUNT);
+            passengerCount = Math.min(savedInstanceState.getInt(STATE_COUNT, INITIAL_COUNT), capacity);
             selectedTrip = savedInstanceState.getInt(STATE_TRIP, 0);
             stopIndex = clampStopIndex(savedInstanceState.getInt(STATE_STOP_INDEX, 0));
             updatedAt = savedInstanceState.getString(STATE_UPDATED_AT, now());
         } else {
+            passengerCount = Math.min(INITIAL_COUNT, capacity);
             updatedAt = now();
         }
 
@@ -98,6 +128,12 @@ public class DriverActivity extends AppCompatActivity {
         setupCountEvents();
         setupButtonEvents();
         render();
+    }
+
+    @Override
+    protected void onDestroy() {
+        ShuttleClient.getInstance().removeEventListener(serverEvents);
+        super.onDestroy();
     }
 
     @Override
@@ -163,7 +199,7 @@ public class DriverActivity extends AppCompatActivity {
             public void afterTextChanged(Editable s) {
                 int typed = parseCount(s.toString());
                 if (typed >= 0) {
-                    showSeatInfo(Math.min(typed, CAPACITY));
+                    showSeatInfo(Math.min(typed, capacity));
                 }
             }
         });
@@ -190,6 +226,7 @@ public class DriverActivity extends AppCompatActivity {
     private void setupButtonEvents() {
         findViewById(R.id.driver_back).setOnClickListener(v -> finish());
         findViewById(R.id.driver_logout).setOnClickListener(v -> {
+            ShuttleClient.getInstance().logout();   // 서버에 LOGOUT 전송 + 저장된 세션 삭제
             Toast.makeText(this, R.string.driver_logged_out, Toast.LENGTH_SHORT).show();
             goToUserScreen();
         });
@@ -231,8 +268,8 @@ public class DriverActivity extends AppCompatActivity {
             hideKeyboard();
             return;
         }
-        if (next > CAPACITY) {
-            Toast.makeText(this, getString(R.string.driver_capacity_exceeded, CAPACITY),
+        if (next > capacity) {
+            Toast.makeText(this, getString(R.string.driver_capacity_exceeded, capacity),
                     Toast.LENGTH_SHORT).show();
             releaseFocus();
             hideKeyboard();
@@ -250,10 +287,10 @@ public class DriverActivity extends AppCompatActivity {
     private void commitInput() {
         int typed = parseCount(countInput.getText().toString());
         if (typed >= 0) {
-            if (typed > CAPACITY) {
-                Toast.makeText(this, getString(R.string.driver_capacity_exceeded, CAPACITY),
+            if (typed > capacity) {
+                Toast.makeText(this, getString(R.string.driver_capacity_exceeded, capacity),
                         Toast.LENGTH_SHORT).show();
-                typed = CAPACITY;
+                typed = capacity;
             }
             if (typed != passengerCount) {
                 passengerCount = typed;
@@ -273,7 +310,7 @@ public class DriverActivity extends AppCompatActivity {
     }
 
     private void showSeatInfo(int count) {
-        int remaining = Math.max(0, CAPACITY - count);
+        int remaining = Math.max(0, capacity - count);
         remainingSeatsView.setText(getString(R.string.driver_remaining_seats_format, remaining));
 
         int statusRes;
@@ -339,6 +376,13 @@ public class DriverActivity extends AppCompatActivity {
         intent.putExtra(DriverLostFoundActivity.EXTRA_TRIPS, TRIPS);
         intent.putExtra(DriverLostFoundActivity.EXTRA_SELECTED_TRIP, selectedTrip);
         startActivity(intent);
+    }
+
+    /** 세션 없음 / 강제 로그아웃 -> 로그인 화면 */
+    private void goToLogin() {
+        Intent intent = new Intent(this, LoginActivity.class);
+        startActivity(intent);
+        finish();
     }
 
     /** 사용자 화면 보기 / 로그아웃 -> 사용자 화면 */

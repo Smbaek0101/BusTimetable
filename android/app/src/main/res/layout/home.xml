@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/home"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -276,6 +277,83 @@
                     android:textColor="#596579"
                     android:textSize="12sp"
                     android:text="@string/bus_schedule_source" />
+
+                <!-- 시간표 필터·정렬 (관리자 프로그램의 등교/하교 필터, 정렬 기준과 같은 역할) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:baselineAligned="false"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/bus_home_direction_filter"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        app:checkedButton="@id/bus_home_direction_all"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/bus_home_direction_all"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="@string/bus_filter_all"
+                            android:textSize="13sp"
+                            app:backgroundTint="@color/bus_filter_bg"
+                            android:textColor="@color/bus_filter_text"
+                            app:strokeColor="@color/tab_selected" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/bus_home_direction_to_campus"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="@string/bus_filter_to_campus"
+                            android:textSize="13sp"
+                            app:backgroundTint="@color/bus_filter_bg"
+                            android:textColor="@color/bus_filter_text"
+                            app:strokeColor="@color/tab_selected" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/bus_home_direction_from_campus"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="12dp"
+                            android:text="@string/bus_filter_from_campus"
+                            android:textSize="13sp"
+                            app:backgroundTint="@color/bus_filter_bg"
+                            android:textColor="@color/bus_filter_text"
+                            app:strokeColor="@color/tab_selected" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                    <!-- 정렬 기준 (누르면 메뉴) -->
+                    <TextView
+                        android:id="@+id/bus_home_sort_selector"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bus_route_selector_background"
+                        android:drawableEnd="@drawable/ic_bus_dropdown"
+                        android:drawablePadding="4dp"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="8dp"
+                        android:text="@string/bus_sort_time"
+                        android:textColor="@color/tab_selected"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"

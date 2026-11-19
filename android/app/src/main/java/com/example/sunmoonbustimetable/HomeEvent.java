@@ -10,13 +10,25 @@ import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import com.google.android.material.button.MaterialButtonToggleGroup;
+
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 
 final class HomeEvent {
     private static final String PREFERENCES = "bus_home";
     private static final String SELECTED_ROUTE = "selected_route";
+    private static final String SELECTED_DIRECTION = "selected_direction";
+    private static final String SELECTED_SORT = "selected_sort";
+
+    /** 방향 필터 (관리자 프로그램의 전체 / 등교 / 하교) */
+    private enum Direction { ALL, TO_CAMPUS, FROM_CAMPUS }
+
+    /** 정렬 기준 (관리자 프로그램의 출발시간순 / 순번순) */
+    private enum SortOrder { TIME, TURN }
 
     private final SimpleDateFormat timeFormat = BusRepository.dateFormat("HH:mm");
 
@@ -31,13 +43,22 @@ final class HomeEvent {
     private TextView refreshCountdown;
     private TextView timetableStatus;
     private LinearLayout timetable;
+    private TextView sortButton;
+    private MaterialButtonToggleGroup directionFilter;
+
+    private Direction direction = Direction.ALL;
+    private SortOrder sortOrder = SortOrder.TIME;
+    private List<BusTrip> loadedTrips;   // 마지막으로 불러온 오늘 운행 (필터·정렬을 바꿔도 다시 읽지 않고 재사용)
 
     void setup(View homeScreen) {
         screen = homeScreen;
         context = screen.getContext();
         preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
         repository = new BusRepository(context);
+        direction = readEnum(Direction.class, preferences.getString(SELECTED_DIRECTION, null), Direction.ALL);
+        sortOrder = readEnum(SortOrder.class, preferences.getString(SELECTED_SORT, null), SortOrder.TIME);
         bindViews();
+        setupFilters();
         setupRefresh();
         showRoute(BusRoute.fromKey(preferences.getString(SELECTED_ROUTE, null)));
     }
@@ -62,6 +83,48 @@ final class HomeEvent {
         timetable = screen.findViewById(R.id.bus_home_timetable_container);
         routeButton.setOnClickListener(this::openRouteMenu);
         screen.findViewById(R.id.bus_home_refresh).setOnClickListener(view -> refresh.refreshNow());
+    }
+
+    private void setupFilters() {
+        sortButton = screen.findViewById(R.id.bus_home_sort_selector);
+        directionFilter = screen.findViewById(R.id.bus_home_direction_filter);
+
+        directionFilter.check(direction == Direction.TO_CAMPUS ? R.id.bus_home_direction_to_campus
+                : direction == Direction.FROM_CAMPUS ? R.id.bus_home_direction_from_campus
+                : R.id.bus_home_direction_all);
+        directionFilter.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            direction = checkedId == R.id.bus_home_direction_to_campus ? Direction.TO_CAMPUS
+                    : checkedId == R.id.bus_home_direction_from_campus ? Direction.FROM_CAMPUS
+                    : Direction.ALL;
+            preferences.edit().putString(SELECTED_DIRECTION, direction.name()).apply();
+            renderTrips();
+        });
+
+        sortButton.setText(sortOrder == SortOrder.TURN ? R.string.bus_sort_turn : R.string.bus_sort_time);
+        sortButton.setOnClickListener(anchor -> {
+            PopupMenu menu = new PopupMenu(context, anchor);
+            menu.inflate(R.menu.bus_sort);
+            menu.getMenu().findItem(sortOrder == SortOrder.TURN ? R.id.bus_sort_turn : R.id.bus_sort_time)
+                    .setChecked(true);
+            menu.setOnMenuItemClickListener(item -> {
+                sortOrder = item.getItemId() == R.id.bus_sort_turn ? SortOrder.TURN : SortOrder.TIME;
+                preferences.edit().putString(SELECTED_SORT, sortOrder.name()).apply();
+                sortButton.setText(sortOrder == SortOrder.TURN ? R.string.bus_sort_turn : R.string.bus_sort_time);
+                renderTrips();
+                return true;
+            });
+            menu.show();
+        });
+    }
+
+    private static <E extends Enum<E>> E readEnum(Class<E> type, String name, E fallback) {
+        if (name == null) return fallback;
+        try {
+            return Enum.valueOf(type, name);
+        } catch (IllegalArgumentException e) {
+            return fallback;
+        }
     }
 
     private void setupRefresh() {
@@ -101,6 +164,7 @@ final class HomeEvent {
     private void showRoute(BusRoute route) {
         selectedRoute = route;
         routeButton.setText(route.labelId);
+        loadedTrips = null;
         updateNextBus(null, 0);
         timetable.removeAllViews();
         showTimetableStatus(0);
@@ -109,14 +173,39 @@ final class HomeEvent {
     }
 
     private void showTrips(List<BusTrip> trips) {
+        loadedTrips = trips;
+        renderTrips();
+    }
+
+    /** 불러온 오늘 운행에 방향 필터와 정렬을 적용해 "다음 버스" 카드와 목록을 다시 그림 */
+    private void renderTrips() {
+        if (loadedTrips == null) return;
         long now = System.currentTimeMillis();
+
+        List<BusTrip> trips = new ArrayList<>();
+        for (BusTrip trip : loadedTrips) {
+            if (direction == Direction.TO_CAMPUS && !trip.toCampus) continue;
+            if (direction == Direction.FROM_CAMPUS && trip.toCampus) continue;
+            trips.add(trip);
+        }
+        if (sortOrder == SortOrder.TURN) {
+            // 순번순: 같은 순번이면 먼저 출발하는 쪽(하교 → 등교)이 앞
+            trips.sort(Comparator.<BusTrip>comparingInt(trip -> trip.turn)
+                    .thenComparingLong(trip -> trip.departureAt));
+        } else {
+            trips.sort(Comparator.comparingLong(trip -> trip.departureAt));
+        }
+
+        // 다음 버스는 정렬과 상관없이 "선택한 방향 중 가장 빨리 출발하는 운행"
         BusTrip nextBus = findNextBus(trips, now);
         updateNextBus(nextBus, now);
         if (nextBus == null && !trips.isEmpty()) {
             setText(R.id.bus_home_countdown, context.getText(R.string.bus_no_departures_left));
         }
 
-        showTimetableStatus(trips.isEmpty() ? R.string.bus_no_trips_today : 0);
+        if (loadedTrips.isEmpty()) showTimetableStatus(R.string.bus_no_trips_today);
+        else showTimetableStatus(trips.isEmpty() ? R.string.bus_no_trips_filtered : 0);
+
         timetable.removeAllViews();
         for (BusTrip trip : trips) {
             timetable.addView(createTripRow(trip, trip == nextBus, now));
@@ -124,10 +213,11 @@ final class HomeEvent {
     }
 
     private BusTrip findNextBus(List<BusTrip> trips, long now) {
+        BusTrip next = null;
         for (BusTrip trip : trips) {
-            if (trip.departureAt >= now) return trip;
+            if (trip.departureAt >= now && (next == null || trip.departureAt < next.departureAt)) next = trip;
         }
-        return null;
+        return next;
     }
 
     private void updateNextBus(BusTrip trip, long now) {
@@ -159,8 +249,10 @@ final class HomeEvent {
     private View createTripRow(BusTrip trip, boolean isNext, long now) {
         View row = LayoutInflater.from(context).inflate(R.layout.item_bus_trip, timetable, false);
         ((TextView) row.findViewById(R.id.bus_trip_departure_time)).setText(formatTime(trip));
-        ((TextView) row.findViewById(R.id.bus_trip_direction)).setText(
-                context.getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
+        String route = context.getString(R.string.bus_trip_direction, trip.origin(), trip.destination());
+        // 관리자 시간표의 "순번" 열처럼 회차 번호를 앞에 표시
+        ((TextView) row.findViewById(R.id.bus_trip_direction)).setText(trip.turn == Integer.MAX_VALUE ? route
+                : context.getString(R.string.bus_trip_turn, trip.turn) + " · " + route);
         TextView seats = row.findViewById(R.id.bus_trip_remaining_seats);
         seats.setText(seatText(trip));
         if (isNext) row.setBackgroundResource(R.drawable.bus_stop_recent_background);

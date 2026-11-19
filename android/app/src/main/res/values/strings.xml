@@ -33,6 +33,13 @@
     <string name="bus_last_checked">마지막 조회 %1$s</string>
     <string name="bus_schedule_error">버스 정보를 불러오지 못했습니다.</string>
     <string name="bus_no_trips_today">오늘 운행 없음</string>
+    <string name="bus_filter_all">전체</string>
+    <string name="bus_filter_to_campus">등교</string>
+    <string name="bus_filter_from_campus">하교</string>
+    <string name="bus_sort_time">출발시간순</string>
+    <string name="bus_sort_turn">순번순</string>
+    <string name="bus_no_trips_filtered">선택한 조건에 맞는 운행이 없습니다.</string>
+    <string name="bus_trip_turn">%1$d회</string>
     <string name="bus_no_departures_left">오늘 남은 출발 없음</string>
     <string name="bus_trip_not_found">운행을 찾을 수 없습니다.</string>
     <string name="bus_trip_direction">%1$s → %2$s</string>
@@ -67,6 +74,8 @@
     <string name="login_password_label">비밀번호</string>
     <string name="login_password_hint">비밀번호</string>
     <string name="login_submit">로그인</string>
+    <string name="login_connecting">서버에 접속 중…</string>
+    <string name="login_local_network_denied">서버에 접속하려면 “근처 기기” 권한이 필요합니다. 기기 설정 &gt; 앱 &gt; SunmoonBusTimeTable &gt; 권한에서 허용해 주세요.</string>
     <string name="login_subtitle">SUN MOON UNIVERSITY</string>
 
     <!-- 기사 모드 공통 -->
@@ -77,6 +86,10 @@
 
     <!-- 기사 운행 관리 -->
     <string name="driver_mode_vehicle">기사 모드 · 예시 차량 A</string>
+    <string name="driver_mode_format">기사 모드 · %1$s · %2$s</string>
+    <string name="driver_mode_no_bus_format">기사 모드 · %1$s · 전담 차량 없음</string>
+    <string name="driver_force_logout">다른 기기에서 로그인했습니다</string>
+    <string name="driver_server_shutdown">서버가 중지되었습니다. 다시 연결을 시도합니다.</string>
     <string name="driver_title">기사 운행 관리</string>
     <string name="driver_status_running">운행 중</string>
     <string name="driver_logout">로그아웃</string>

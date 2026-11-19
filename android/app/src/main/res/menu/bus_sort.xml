@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 오늘 시간표 정렬 기준 (관리자 프로그램의 "정렬 기준"과 같은 항목) -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <group android:checkableBehavior="single">
+        <item
+            android:id="@+id/bus_sort_time"
+            android:title="@string/bus_sort_time" />
+        <item
+            android:id="@+id/bus_sort_turn"
+            android:title="@string/bus_sort_turn" />
+    </group>
+</menu>
