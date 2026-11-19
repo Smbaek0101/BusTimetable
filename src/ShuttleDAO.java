@@ -50,7 +50,14 @@ public class ShuttleDAO {
         String dispatchSql =
                 "SELECT d.dispatch_id, d.turn_number, d.direction_type, d.mon, d.tue, d.wed, d.thu, d.fri, d.sat, d.sun, " +
                         "       d.allow_student_hall, d.bus_count, d.special_note, " +
-                        "       GROUP_CONCAT(CONCAT(dr.name, '(', b.plate_number, ')') ORDER BY db.vehicle_seq SEPARATOR ', ') AS drivers " +
+                        "       GROUP_CONCAT(CONCAT(dr.name, '(', b.plate_number, ')') ORDER BY db.vehicle_seq SEPARATOR ', ') AS drivers, " +
+                        // 오늘 날짜의 임시 배정 (있으면 기본 담당 옆에 표시)
+                        "       (SELECT GROUP_CONCAT(CONCAT(o.vehicle_seq, '호차 ', IFNULL(CONCAT(od.name, '(', ob.plate_number, ')'), '기사 없음')) " +
+                        "                            ORDER BY o.vehicle_seq SEPARATOR ', ') " +
+                        "          FROM dispatch_bus_override o " +
+                        "          LEFT JOIN driver od ON o.driver_id = od.driver_id " +
+                        "          LEFT JOIN bus ob ON ob.driver_id = o.driver_id " +
+                        "         WHERE o.dispatch_id = d.dispatch_id AND o.operation_date = CURDATE()) AS today_override " +
                         "FROM dispatch d " +
                         "JOIN route r ON d.route_id = r.route_id " +
                         "LEFT JOIN dispatch_bus db ON d.dispatch_id = db.dispatch_id " +
@@ -97,6 +104,10 @@ public class ShuttleDAO {
                     row.specialNote = rsDisp.getString("special_note");
                     String drivers = rsDisp.getString("drivers");
                     row.driverName = (drivers != null && !drivers.isEmpty()) ? drivers : "미배정";
+                    String todayOverride = rsDisp.getString("today_override");
+                    if (todayOverride != null && !todayOverride.isEmpty()) {
+                        row.driverName += "  ⇒ 오늘 임시: " + todayOverride;
+                    }
 
                     for (String st : stationOrder) {
                         row.stationTimes.put(st, "X");
@@ -432,6 +443,17 @@ public class ShuttleDAO {
             conn = DBConnectionManager.getConnection();
             conn.setAutoCommit(false);
 
+            // 기존 배정이 있으면 그 운행 요일(예: 2호차 "MON,TUE")은 그대로 유지하고 기사만 교체
+            String keepDays = null;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT active_days FROM dispatch_bus WHERE dispatch_id = ? AND vehicle_seq = ?")) {
+                ps.setInt(1, dispatchId);
+                ps.setInt(2, vehicleSeq);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) keepDays = rs.getString(1);
+                }
+            }
+
             try (PreparedStatement psDel = conn.prepareStatement(deleteExistingSql)) {
                 psDel.setInt(1, dispatchId);
                 psDel.setInt(2, vehicleSeq);
@@ -479,6 +501,7 @@ public class ShuttleDAO {
                         if (!days.isEmpty()) activeDays = String.join(",", days);
                     }
                 }
+                if (keepDays != null) activeDays = keepDays;
 
                 try (PreparedStatement psIns = conn.prepareStatement(insertSql)) {
                     psIns.setInt(1, dispatchId);
@@ -553,7 +576,8 @@ public class ShuttleDAO {
 
     // 8. 배차 삭제 + ID 및 turn_number(회차 순번) 1부터 연속 재정렬
     public void deleteDispatch(int dispatchId) throws SQLException {
-        String delLogSql = "DELETE ol FROM operation_log ol JOIN dispatch_bus db ON ol.dispatch_bus_id = db.dispatch_bus_id WHERE db.dispatch_id = ?";
+        String delLogSql = "DELETE FROM operation_log WHERE dispatch_id = ?";
+        String delOverrideSql = "DELETE FROM dispatch_bus_override WHERE dispatch_id = ?";
         String delBusSql = "DELETE FROM dispatch_bus WHERE dispatch_id = ?";
         String delDetSql = "DELETE FROM timetable_detail WHERE dispatch_id = ?";
         String delDispSql = "DELETE FROM dispatch WHERE dispatch_id = ?";
@@ -562,6 +586,8 @@ public class ShuttleDAO {
         String updateDispIdSql = "UPDATE dispatch SET dispatch_id = ? WHERE dispatch_id = ?";
         String updateDetIdSql = "UPDATE timetable_detail SET dispatch_id = ? WHERE dispatch_id = ?";
         String updateBusIdSql = "UPDATE dispatch_bus SET dispatch_id = ? WHERE dispatch_id = ?";
+        String updateOverrideIdSql = "UPDATE dispatch_bus_override SET dispatch_id = ? WHERE dispatch_id = ?";
+        String updateLogIdSql = "UPDATE operation_log SET dispatch_id = ? WHERE dispatch_id = ?";
 
         // 기존 순번 순서를 유지한 채 1부터 다시 매김 (dispatch_id 순으로 하면 중간 회차로 추가한 배차가 맨 뒤로 밀림)
         String selectByRouteSql = "SELECT dispatch_id FROM dispatch WHERE route_id = ? ORDER BY turn_number ASC, dispatch_id ASC";
@@ -586,10 +612,12 @@ public class ShuttleDAO {
             }
 
             try (PreparedStatement ps1 = conn.prepareStatement(delLogSql);
+                 PreparedStatement ps1b = conn.prepareStatement(delOverrideSql);
                  PreparedStatement ps2 = conn.prepareStatement(delBusSql);
                  PreparedStatement ps3 = conn.prepareStatement(delDetSql);
                  PreparedStatement ps4 = conn.prepareStatement(delDispSql)) {
                 ps1.setInt(1, dispatchId); ps1.executeUpdate();
+                ps1b.setInt(1, dispatchId); ps1b.executeUpdate();
                 ps2.setInt(1, dispatchId); ps2.executeUpdate();
                 ps3.setInt(1, dispatchId); ps3.executeUpdate();
                 ps4.setInt(1, dispatchId); ps4.executeUpdate();
@@ -609,7 +637,9 @@ public class ShuttleDAO {
 
             try (PreparedStatement psDisp = conn.prepareStatement(updateDispIdSql);
                  PreparedStatement psDet = conn.prepareStatement(updateDetIdSql);
-                 PreparedStatement psBus = conn.prepareStatement(updateBusIdSql)) {
+                 PreparedStatement psBus = conn.prepareStatement(updateBusIdSql);
+                 PreparedStatement psOverride = conn.prepareStatement(updateOverrideIdSql);
+                 PreparedStatement psLog = conn.prepareStatement(updateLogIdSql)) {
 
                 for (int i = 0; i < oldIds.size(); i++) {
                     int oldId = oldIds.get(i);
@@ -618,6 +648,8 @@ public class ShuttleDAO {
                         psDisp.setInt(1, newId); psDisp.setInt(2, oldId); psDisp.executeUpdate();
                         psDet.setInt(1, newId);  psDet.setInt(2, oldId);  psDet.executeUpdate();
                         psBus.setInt(1, newId);  psBus.setInt(2, oldId);  psBus.executeUpdate();
+                        psOverride.setInt(1, newId); psOverride.setInt(2, oldId); psOverride.executeUpdate();
+                        psLog.setInt(1, newId);  psLog.setInt(2, oldId);  psLog.executeUpdate();
                     }
                 }
             }
@@ -733,10 +765,9 @@ public class ShuttleDAO {
 
     // 11. [1:1 통합] 버스기사 + 전담 버스 동시 삭제 (트랜잭션)
     public void deleteDriverWithBus(String driverId) throws SQLException {
-        String delLogSql = "DELETE ol FROM operation_log ol " +
-                "JOIN dispatch_bus db ON ol.dispatch_bus_id = db.dispatch_bus_id " +
-                "LEFT JOIN bus b ON db.bus_id = b.bus_id " +
-                "WHERE db.driver_id = ? OR b.driver_id = ?";
+        // 운행 기록(operation_log)은 남기고 기사·차량 연결만 끊음 (FK ON DELETE SET NULL 이 처리)
+        // 이 기사의 날짜별 임시 배정은 함께 삭제
+        String delLogSql = "DELETE FROM dispatch_bus_override WHERE driver_id = ?";
         String delDispatchBusSql = "DELETE db FROM dispatch_bus db " +
                 "LEFT JOIN bus b ON db.bus_id = b.bus_id " +
                 "WHERE db.driver_id = ? OR b.driver_id = ?";
@@ -754,7 +785,6 @@ public class ShuttleDAO {
                  PreparedStatement psDrv = conn.prepareStatement(delDriverSql)) {
 
                 psLog.setString(1, driverId);
-                psLog.setString(2, driverId);
                 psLog.executeUpdate();
 
                 psDb.setString(1, driverId);

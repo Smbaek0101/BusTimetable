@@ -3,6 +3,8 @@ package com.example.sunmoonbustimetable;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -14,45 +16,51 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
-import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
-import java.util.Locale;
+import java.util.List;
 
+/**
+ * 기사 운행 관리 화면.
+ *  - 담당 운행: 서버(GET_MY_TRIPS)에서 받은 "오늘 내가 맡은 운행" 목록 (기본 담당 + 관리자 임시 배정 반영)
+ *  - 운행을 고르면 그 운행의 탑승 인원·현재 정거장을 수정하고, 바꿀 때마다 서버(REPORT_STATUS)에 저장
+ *  - 화면에 다시 돌아올 때마다 목록을 새로 받아 관리자가 바꾼 배정을 반영
+ */
 public class DriverActivity extends AppCompatActivity {
 
-    // 전담 버스가 없는 기사(LOGIN 응답 capacity = null)일 때 쓰는 기본 정원
+    // 전담 버스가 없는 기사(정원 정보 없음)일 때 쓰는 기본 정원
     private static final int DEFAULT_CAPACITY = 40;
-
-    // ===== 목업 기준 임시 값: 실제 데이터(시간표/정류장) 연동 시 교체 =====
-    private static final int INITIAL_COUNT = 32;
-    private static final String[] TRIPS = {
-            "학교 → 역 / 09:00",
-            "학교 → 역 / 09:30",
-            "역 → 학교 / 10:00",
-            "역 → 학교 / 10:30"
-    };
-    // 운행 순서대로 정렬된 정거장 목록. 서버 연동 시 선택한 회차의 stops(GET_MY_TRIPS)로 교체
-    private static final String[] STOPS = {
-            "학교 정문",
-            "학생회관",
-            "기숙사",
-            "역 승강장"
-    };
     // 잔여 좌석이 이 값 이하면 "좌석 부족"
     private static final int LOW_SEAT_THRESHOLD = 4;
+    // 인원·정거장을 연달아 바꿀 때 마지막 값만 보내도록 기다리는 시간
+    private static final long REPORT_DELAY_MS = 700;
 
-    private static final String STATE_COUNT = "state_count";
-    private static final String STATE_TRIP = "state_trip";
-    private static final String STATE_STOP_INDEX = "state_stop_index";
-    private static final String STATE_UPDATED_AT = "state_updated_at";
+    /** 오늘 맡은 운행 1건 (GET_MY_TRIPS 의 trips 항목) */
+    private static final class Trip {
+        int dispatchId;
+        int vehicleSeq;
+        String label;
+        String lastTime;
+        final List<String> stops = new ArrayList<>();   // 경유지까지 포함한 운행 순서 정거장 (pathStops)
+        final List<Boolean> waypoint = new ArrayList<>(); // true = 정차하지 않고 지나가는 경유지
+        final List<String> times = new ArrayList<>();     // 예정 시각 HH:mm (없으면 null)
+        int passengers;                                  // 마지막으로 저장된 값
+        int stopIndex;
+
+        String key() {
+            return dispatchId + "-" + vehicleSeq;
+        }
+    }
 
     private View contentRoot;
     private Spinner tripSpinner;
@@ -66,8 +74,15 @@ public class DriverActivity extends AppCompatActivity {
     private View nextStopButton;
     private TextView updatedAtView;
 
-    private int capacity = DEFAULT_CAPACITY;   // 로그인한 기사의 전담 버스 정원 (LOGIN 응답)
-    private int passengerCount = INITIAL_COUNT;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<Trip> trips = new ArrayList<>();
+    private Trip current;                 // 선택한 운행 (없으면 null)
+    private String emptyMessage;          // 운행이 없을 때 목록에 보여줄 문구
+    private int capacity = DEFAULT_CAPACITY;
+    private int passengerCount = 0;
+    private int stopIndex = 0;
+    private boolean suppressSpinner;      // 코드로 목록을 바꿀 때 선택 이벤트 무시
+    private Runnable pendingReport;
 
     // 서버 이벤트: 다른 기기 로그인(FORCE_LOGOUT) → 로그인 화면, 서버 중지 → 안내만 (자동 재접속)
     private final ShuttleClient.EventListener serverEvents = (event, data) -> {
@@ -79,9 +94,6 @@ public class DriverActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.driver_server_shutdown, Toast.LENGTH_LONG).show();
         }
     };
-    private int selectedTrip = 0;
-    private int stopIndex = 0;          // STOPS 안에서 현재 정거장 위치 (0 = 출발지)
-    private String updatedAt;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -113,36 +125,32 @@ public class DriverActivity extends AppCompatActivity {
         });
 
         bindViews();
-
-        if (savedInstanceState != null) {
-            passengerCount = Math.min(savedInstanceState.getInt(STATE_COUNT, INITIAL_COUNT), capacity);
-            selectedTrip = savedInstanceState.getInt(STATE_TRIP, 0);
-            stopIndex = clampStopIndex(savedInstanceState.getInt(STATE_STOP_INDEX, 0));
-            updatedAt = savedInstanceState.getString(STATE_UPDATED_AT, now());
-        } else {
-            passengerCount = Math.min(INITIAL_COUNT, capacity);
-            updatedAt = now();
-        }
-
         setupTripSpinner();
         setupCountEvents();
         setupButtonEvents();
+
+        emptyMessage = getString(R.string.driver_trips_loading);
+        showTripList();
         render();
     }
 
     @Override
-    protected void onDestroy() {
-        ShuttleClient.getInstance().removeEventListener(serverEvents);
-        super.onDestroy();
+    protected void onResume() {
+        super.onResume();
+        if (ShuttleClient.getInstance().getSession() != null) loadTrips();
     }
 
     @Override
-    protected void onSaveInstanceState(@NonNull Bundle outState) {
-        super.onSaveInstanceState(outState);
-        outState.putInt(STATE_COUNT, passengerCount);
-        outState.putInt(STATE_TRIP, selectedTrip);
-        outState.putInt(STATE_STOP_INDEX, stopIndex);
-        outState.putString(STATE_UPDATED_AT, updatedAt);
+    protected void onPause() {
+        flushReport();   // 화면을 떠나기 전에 아직 안 보낸 변경 저장
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        ShuttleClient.getInstance().removeEventListener(serverEvents);
+        super.onDestroy();
     }
 
     // ------------------------------------------------------------------
@@ -164,18 +172,14 @@ public class DriverActivity extends AppCompatActivity {
     }
 
     private void setupTripSpinner() {
-        tripSpinner.setAdapter(new DriverTripAdapter(this, TRIPS));
-        tripSpinner.setSelection(selectedTrip);
         tripSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                // 처음 화면이 그려질 때도 호출되므로, 회차가 실제로 바뀐 경우에만 출발지로 되돌림
-                if (position != selectedTrip) {
-                    selectedTrip = position;
-                    stopIndex = 0;
-                    touch();
-                    render();
-                }
+                if (suppressSpinner || position >= trips.size()) return;
+                Trip picked = trips.get(position);
+                if (picked == current) return;
+                flushReport();          // 이전 운행에서 바꾼 값은 먼저 저장
+                selectTrip(picked);
             }
 
             @Override
@@ -226,6 +230,7 @@ public class DriverActivity extends AppCompatActivity {
     private void setupButtonEvents() {
         findViewById(R.id.driver_back).setOnClickListener(v -> finish());
         findViewById(R.id.driver_logout).setOnClickListener(v -> {
+            flushReport();
             ShuttleClient.getInstance().logout();   // 서버에 LOGOUT 전송 + 저장된 세션 삭제
             Toast.makeText(this, R.string.driver_logged_out, Toast.LENGTH_SHORT).show();
             goToUserScreen();
@@ -237,11 +242,211 @@ public class DriverActivity extends AppCompatActivity {
     }
 
     // ------------------------------------------------------------------
+    // 오늘 맡은 운행 (GET_MY_TRIPS)
+    // ------------------------------------------------------------------
+
+    private void loadTrips() {
+        ShuttleClient.getInstance().request("GET_MY_TRIPS", new JSONObject(), new ShuttleClient.Callback() {
+            @Override
+            public void onSuccess(JSONObject data) {
+                if (isFinishing() || isDestroyed()) return;
+                applyTrips(data);
+            }
+
+            @Override
+            public void onError(String code, String message, String field) {
+                if (isFinishing() || isDestroyed()) return;
+                if (trips.isEmpty()) {
+                    emptyMessage = getString(R.string.driver_trips_failed);
+                    showTripList();
+                    render();
+                }
+                Toast.makeText(DriverActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void applyTrips(JSONObject data) {
+        if (!data.isNull("capacity")) capacity = Math.max(1, data.optInt("capacity", capacity));
+
+        String keepKey = current != null ? current.key() : null;
+        trips.clear();
+        JSONArray arr = data.optJSONArray("trips");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Trip t = new Trip();
+            t.dispatchId = o.optInt("dispatchId");
+            t.vehicleSeq = o.optInt("vehicleSeq", 1);
+            t.label = o.optString("label");
+            t.lastTime = o.optString("lastTime", "");
+            // 경유지까지 포함한 운행 순서(pathStops). 예전 서버라 없으면 시간표 정거장(stops)으로 대신
+            JSONArray path = o.optJSONArray("pathStops");
+            if (path != null && path.length() > 0) {
+                for (int s = 0; s < path.length(); s++) {
+                    JSONObject po = path.optJSONObject(s);
+                    if (po == null) continue;
+                    t.stops.add(po.optString("station"));
+                    t.waypoint.add(!po.optBoolean("stop", true));
+                    t.times.add(po.isNull("time") ? null : po.optString("time", null));
+                }
+            } else {
+                JSONArray stops = o.optJSONArray("stops");
+                for (int s = 0; stops != null && s < stops.length(); s++) {
+                    JSONObject so = stops.optJSONObject(s);
+                    if (so == null || "SKIP".equals(so.optString("status"))) continue;
+                    t.stops.add(so.optString("station"));
+                    t.waypoint.add("PASS_THROUGH".equals(so.optString("status")));
+                    t.times.add(so.isNull("time") ? null : so.optString("time", null));
+                }
+            }
+            JSONObject last = o.optJSONObject("lastReport");
+            if (last != null) {
+                t.passengers = Math.min(last.optInt("passengers", 0), capacity);
+                int idx = last.isNull("station") ? -1 : t.stops.indexOf(last.optString("station"));
+                t.stopIndex = Math.max(0, idx);
+            }
+            trips.add(t);
+        }
+
+        if (trips.isEmpty()) {
+            String operation = data.optString("operation", "NORMAL");
+            emptyMessage = "NO_SERVICE".equals(operation)
+                    ? getString(R.string.driver_no_service_format, data.optString("reason", ""))
+                    : getString(R.string.driver_no_trips);
+            current = null;
+            showTripList();
+            render();
+            return;
+        }
+
+        // 보고 있던 운행이 그대로 있으면 유지(화면의 현재 값도 유지), 아니면 지금 시각 이후 첫 운행 선택
+        Trip pick = null;
+        for (Trip t : trips) {
+            if (t.key().equals(keepKey)) pick = t;
+        }
+        boolean keepLocal = pick != null;
+        if (pick == null) {
+            // 기기 시간대와 상관없이 한국 시간 기준 (서버 시간표가 한국 시간)
+            String now = BusRepository.dateFormat("HH:mm").format(new Date());
+            for (Trip t : trips) {
+                if (t.lastTime.compareTo(now) >= 0) {
+                    pick = t;
+                    break;
+                }
+            }
+            if (pick == null) pick = trips.get(trips.size() - 1);
+        }
+        showTripList();
+        if (keepLocal) {
+            current = pick;
+            pick.passengers = passengerCount;
+            pick.stopIndex = clampStopIndex(stopIndex, pick);
+            selectSpinner(pick);
+            render();
+        } else {
+            selectTrip(pick);
+        }
+    }
+
+    /** 운행을 고르면 그 운행의 마지막 저장 값(탑승 인원, 현재 정거장)을 화면에 보여줌 */
+    private void selectTrip(Trip trip) {
+        current = trip;
+        passengerCount = trip.passengers;
+        stopIndex = clampStopIndex(trip.stopIndex, trip);
+        selectSpinner(trip);
+        updatedAtView.setText(null);
+        render();
+    }
+
+    private void showTripList() {
+        String[] labels;
+        if (trips.isEmpty()) {
+            labels = new String[]{emptyMessage};
+        } else {
+            labels = new String[trips.size()];
+            for (int i = 0; i < trips.size(); i++) labels[i] = trips.get(i).label;
+        }
+        suppressSpinner = true;
+        tripSpinner.setAdapter(new DriverTripAdapter(this, labels));
+        tripSpinner.post(() -> suppressSpinner = false);
+    }
+
+    private void selectSpinner(Trip trip) {
+        int idx = trips.indexOf(trip);
+        if (idx >= 0 && tripSpinner.getSelectedItemPosition() != idx) {
+            suppressSpinner = true;
+            tripSpinner.setSelection(idx);
+            tripSpinner.post(() -> suppressSpinner = false);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 운행 보고 (REPORT_STATUS)
+    // ------------------------------------------------------------------
+
+    /** 인원·정거장이 바뀌면 잠시 기다렸다가 마지막 값만 서버에 저장 */
+    private void scheduleReport() {
+        if (current == null) return;
+        if (pendingReport != null) handler.removeCallbacks(pendingReport);
+        final Trip trip = current;
+        final int passengers = passengerCount;
+        final String station = trip.stops.isEmpty() ? null : trip.stops.get(stopIndex);
+        pendingReport = () -> {
+            pendingReport = null;
+            sendReport(trip, passengers, station);
+        };
+        updatedAtView.setText(R.string.driver_saving);
+        handler.postDelayed(pendingReport, REPORT_DELAY_MS);
+    }
+
+    /** 기다리는 중인 저장이 있으면 바로 보냄 */
+    private void flushReport() {
+        if (pendingReport != null) {
+            handler.removeCallbacks(pendingReport);
+            Runnable r = pendingReport;
+            pendingReport = null;
+            r.run();
+        }
+    }
+
+    private void sendReport(Trip trip, int passengers, String station) {
+        JSONObject data = new JSONObject();
+        try {
+            data.put("dispatchId", trip.dispatchId);
+            data.put("vehicleSeq", trip.vehicleSeq);
+            data.put("passengers", passengers);
+            if (station != null) data.put("station", station);
+        } catch (JSONException ignored) {
+        }
+        ShuttleClient.getInstance().request("REPORT_STATUS", data, new ShuttleClient.Callback() {
+            @Override
+            public void onSuccess(JSONObject res) {
+                trip.passengers = passengers;
+                trip.stopIndex = Math.max(0, trip.stops.indexOf(station));
+                if (isFinishing() || isDestroyed() || trip != current || pendingReport != null) return;
+                String updated = res.optString("updatedAt", "");
+                updatedAtView.setText(getString(R.string.driver_updated_at_format,
+                        updated.length() >= 19 ? updated.substring(11) : updated));
+            }
+
+            @Override
+            public void onError(String code, String message, String field) {
+                if (isFinishing() || isDestroyed()) return;
+                updatedAtView.setText(getString(R.string.driver_report_failed, message));
+                Toast.makeText(DriverActivity.this, message, Toast.LENGTH_LONG).show();
+                if ("FORBIDDEN".equals(code)) loadTrips();   // 관리자가 배정을 바꾼 경우 → 목록 새로 받기
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------
     // 탑승 인원
     // ------------------------------------------------------------------
 
     /** "인원 직접 수정" 버튼: 숫자 키패드 */
     private void startEditing() {
+        if (current == null) return;
         countInput.requestFocus();
         countInput.selectAll();
         countInput.post(() -> {
@@ -261,32 +466,26 @@ public class DriverActivity extends AppCompatActivity {
     /** (+), (-) 버튼. 직접 입력 중이던 값이 있으면 먼저 반영한 뒤 계산 */
     private void changeCount(int delta) {
         commitInput();
+        releaseFocus();
+        hideKeyboard();
+        if (current == null) return;
 
         int next = passengerCount + delta;
-        if (next < 0) {
-            releaseFocus();
-            hideKeyboard();
-            return;
-        }
+        if (next < 0) return;
         if (next > capacity) {
             Toast.makeText(this, getString(R.string.driver_capacity_exceeded, capacity),
                     Toast.LENGTH_SHORT).show();
-            releaseFocus();
-            hideKeyboard();
             return;
         }
-
         passengerCount = next;
-        touch();
         render();
-        releaseFocus();
-        hideKeyboard();
+        scheduleReport();
     }
 
     /** 입력창의 값을 0~정원 범위로 맞춰 확정하며 비어 있으면 이전 값으로 반환 */
     private void commitInput() {
         int typed = parseCount(countInput.getText().toString());
-        if (typed >= 0) {
+        if (typed >= 0 && current != null) {
             if (typed > capacity) {
                 Toast.makeText(this, getString(R.string.driver_capacity_exceeded, capacity),
                         Toast.LENGTH_SHORT).show();
@@ -294,7 +493,7 @@ public class DriverActivity extends AppCompatActivity {
             }
             if (typed != passengerCount) {
                 passengerCount = typed;
-                touch();
+                scheduleReport();
             }
         }
         render();
@@ -338,28 +537,53 @@ public class DriverActivity extends AppCompatActivity {
         commitInput();
         releaseFocus();
         hideKeyboard();
+        if (current == null) return;
 
-        int next = clampStopIndex(stopIndex + delta);
+        int next = clampStopIndex(stopIndex + delta, current);
         if (next == stopIndex) return;
 
         stopIndex = next;
-        touch();
         render();
-        // TODO: 서버 연동 시 REPORT_STATUS 로 현재 정거장(STOPS[stopIndex]) 전송
+        scheduleReport();
     }
 
-    private int clampStopIndex(int index) {
-        return Math.max(0, Math.min(index, STOPS.length - 1));
+    private static int clampStopIndex(int index, Trip trip) {
+        if (trip == null || trip.stops.isEmpty()) return 0;
+        return Math.max(0, Math.min(index, trip.stops.size() - 1));
+    }
+
+    /** 정거장 부가 정보: 경유지면 "경유", 예정 시각이 있으면 "08:25 예정", 없으면 null */
+    private String stopDetail(Trip trip, int index) {
+        if (index < trip.waypoint.size() && trip.waypoint.get(index)) return getString(R.string.driver_stop_waypoint);
+        String time = index < trip.times.size() ? trip.times.get(index) : null;
+        return time == null ? null : getString(R.string.driver_stop_time_format, time);
     }
 
     private void showStopInfo() {
-        currentStopView.setText(STOPS[stopIndex]);
-        stopProgressView.setText(getString(R.string.driver_stop_progress_format, stopIndex + 1, STOPS.length));
+        List<String> stops = current == null ? null : current.stops;
+        if (stops == null || stops.isEmpty()) {
+            currentStopView.setText(R.string.driver_stop_none);
+            stopProgressView.setText(null);
+            nextStopView.setText(null);
+            prevStopButton.setEnabled(false);
+            nextStopButton.setEnabled(false);
+            return;
+        }
+        currentStopView.setText(stops.get(stopIndex));
+        // 진행 위치 + 경유/예정 시각 (예: "2 / 5 · 경유", "4 / 5 · 08:25 예정")
+        String progress = getString(R.string.driver_stop_progress_format, stopIndex + 1, stops.size());
+        String detail = stopDetail(current, stopIndex);
+        stopProgressView.setText(detail == null ? progress : progress + " · " + detail);
 
-        boolean isLast = stopIndex == STOPS.length - 1;
-        nextStopView.setText(isLast
-                ? getString(R.string.driver_last_stop)
-                : getString(R.string.driver_next_stop_format, STOPS[stopIndex + 1]));
+        boolean isLast = stopIndex == stops.size() - 1;
+        if (isLast) {
+            nextStopView.setText(R.string.driver_last_stop);
+        } else {
+            String next = stops.get(stopIndex + 1);
+            String nextDetail = stopDetail(current, stopIndex + 1);
+            nextStopView.setText(getString(R.string.driver_next_stop_format,
+                    nextDetail == null ? next : next + " (" + nextDetail + ")"));
+        }
 
         prevStopButton.setEnabled(stopIndex > 0);
         nextStopButton.setEnabled(!isLast);
@@ -372,9 +596,11 @@ public class DriverActivity extends AppCompatActivity {
     /** 게시글 작성 -> 분실물 등록 화면 */
     private void openPostWriter() {
         commitInput();
+        String[] labels = new String[trips.size()];
+        for (int i = 0; i < trips.size(); i++) labels[i] = trips.get(i).label;
         Intent intent = new Intent(this, DriverLostFoundActivity.class);
-        intent.putExtra(DriverLostFoundActivity.EXTRA_TRIPS, TRIPS);
-        intent.putExtra(DriverLostFoundActivity.EXTRA_SELECTED_TRIP, selectedTrip);
+        intent.putExtra(DriverLostFoundActivity.EXTRA_TRIPS, labels);
+        intent.putExtra(DriverLostFoundActivity.EXTRA_SELECTED_TRIP, Math.max(0, trips.indexOf(current)));
         startActivity(intent);
     }
 
@@ -398,6 +624,12 @@ public class DriverActivity extends AppCompatActivity {
     // ------------------------------------------------------------------
 
     private void render() {
+        boolean enabled = current != null;
+        findViewById(R.id.driver_count_minus).setEnabled(enabled);
+        findViewById(R.id.driver_count_plus).setEnabled(enabled);
+        findViewById(R.id.driver_count_edit).setEnabled(enabled);
+        countInput.setEnabled(enabled);
+
         String text = String.valueOf(passengerCount);
         if (!text.equals(countInput.getText().toString())) {
             countInput.setText(text);
@@ -405,15 +637,6 @@ public class DriverActivity extends AppCompatActivity {
         }
         showSeatInfo(passengerCount);
         showStopInfo();
-        updatedAtView.setText(getString(R.string.driver_updated_at_format, updatedAt));
-    }
-
-    private void touch() {
-        updatedAt = now();
-    }
-
-    private String now() {
-        return new SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(new Date());
     }
 
     /** 입력창에서 키패드가 다시 뜨지 않음 */

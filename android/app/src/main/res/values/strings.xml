@@ -113,7 +113,16 @@
     <string name="driver_next_stop">다음 정거장 ▶</string>
     <string name="driver_write_post">게시글 작성</string>
     <string name="driver_view_user">사용자 화면 보기</string>
-    <string name="driver_updated_at_format">최근 갱신 시각 %1$s</string>
+    <string name="driver_updated_at_format">서버 저장 시각 %1$s</string>
+    <string name="driver_saving">저장 중…</string>
+    <string name="driver_report_failed">저장 실패: %1$s</string>
+    <string name="driver_trips_loading">운행 정보를 불러오는 중…</string>
+    <string name="driver_trips_failed">운행 정보를 불러오지 못했습니다</string>
+    <string name="driver_no_trips">오늘 배정된 운행이 없습니다</string>
+    <string name="driver_no_service_format">오늘은 운행이 없습니다 (%1$s)</string>
+    <string name="driver_stop_none">정거장 정보 없음</string>
+    <string name="driver_stop_waypoint">경유</string>
+    <string name="driver_stop_time_format">%1$s 예정</string>
     <string name="driver_capacity_exceeded">정원(%1$d명)을 초과할 수 없습니다</string>
     <string name="driver_logged_out">로그아웃되었습니다</string>
 

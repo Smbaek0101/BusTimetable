@@ -356,44 +356,9 @@ public class AdminDashboardFrame extends JFrame {
             int busCount = busCountText.isEmpty() ? 1 : Math.max(1, Integer.parseInt(busCountText));
 
             try {
-                List<ShuttleDTO.DriverBusInfo> pairs = adminService.getAllDriverBusPairs();
-                if (pairs.isEmpty()) {
-                    JOptionPane.showMessageDialog(this, "등록된 버스기사/차량이 없습니다.");
-                    return;
-                }
-
-                JComboBox<String> driverCombo = new JComboBox<>();
-                driverCombo.addItem("미배정 (배정 해제)");
-                for (ShuttleDTO.DriverBusInfo item : pairs) {
-                    String plate = (item.plateNumber != null) ? item.plateNumber : "차량미배정";
-                    driverCombo.addItem(item.driverId + " - " + item.name + " [" + plate + "]");
-                }
-
-                String[] seqItems = new String[busCount];
-                for (int i = 0; i < busCount; i++) seqItems[i] = (i + 1) + "호차";
-                JComboBox<String> seqCombo = new JComboBox<>(seqItems);
-
-                JPanel dialogPanel = new JPanel(new GridLayout(3, 2, 8, 8));
-                dialogPanel.add(new JLabel("선택 회차:"));
-                dialogPanel.add(new JLabel(turnText + " (ID: " + dispatchId + ")"));
-                dialogPanel.add(new JLabel("배정 차량 순번:"));
-                dialogPanel.add(seqCombo);
-                dialogPanel.add(new JLabel("담당 기사 (전담차량):"));
-                dialogPanel.add(driverCombo);
-
-                int result = JOptionPane.showConfirmDialog(
-                        this, dialogPanel, "버스기사 및 전담 차량 배정", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE
-                );
-
-                if (result == JOptionPane.OK_OPTION) {
-                    String picked = (String) driverCombo.getSelectedItem();
-                    String driverId = (picked != null && picked.contains(" - ")) ? picked.split(" - ")[0].trim() : null;
-                    int vehicleSeq = seqCombo.getSelectedIndex() + 1;
-
-                    adminService.assignDriver(dispatchId, driverId, vehicleSeq);
-                    JOptionPane.showMessageDialog(this, "기사 및 전담 차량 배정이 완료되었습니다.");
-                    refreshScheduleTable();
-                }
+                // 임시 배정(날짜별) / 영구 변경(기본 담당) 선택 + 시간 겹침 경고
+                new DriverAssignDialog(this, adminService, dispatchId, turnText, busCount,
+                        this::refreshScheduleTable).setVisible(true);
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "기사 배정 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
             }

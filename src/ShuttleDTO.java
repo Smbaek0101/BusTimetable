@@ -107,6 +107,45 @@ public class ShuttleDTO {
         }
     }
 
+    // 5-1. 특정 날짜에 기사가 실제로 맡는 운행 1건 (기본 담당 + 임시 배정 반영)
+    public static class AssignedTrip {
+        public int dispatchId;
+        public int vehicleSeq;
+        public String routeName;
+        public int turnNumber;
+        public String directionType;
+        public String startTime;      // HH:mm (그 회차의 첫 정시)
+        public String endTime;        // HH:mm (그 회차의 마지막 정시)
+        public boolean temporary;     // 관리자가 그날만 임시로 배정한 운행인지
+    }
+
+    // 5-2. 회차의 정거장 1개 (route_station 순서)
+    public static class TripStop {
+        public String stationName;
+        public String status;         // SCHEDULED / CONDITIONAL / PASS_THROUGH / SKIP
+        public String time;           // HH:mm (SCHEDULED 일 때)
+        public Integer minOffset;
+        public Integer maxOffset;
+    }
+
+    // 5-3. 기사 앱이 보고한 운행 현황 (operation_log 1행)
+    public static class OperationReport {
+        public int passengers;
+        public String stationName;
+        public String status;
+        public String updatedAt;      // yyyy-MM-dd HH:mm:ss
+    }
+
+    // 5-4. 배정 슬롯(회차 × 호차)의 기본 담당과 특정 날짜 임시 배정
+    public static class SlotAssignment {
+        public String baseDriverId;
+        public String baseLabel;      // "김철수(충남70자1001)" 또는 null
+        public boolean hasOverride;
+        public String overrideDriverId;   // null 이면 그날 담당 기사 없음
+        public String overrideLabel;
+        public String overrideReason;
+    }
+
     // 6. 게시글 정보
     public static class PostInfo {
         public int postId;

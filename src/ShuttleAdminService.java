@@ -1,6 +1,7 @@
 import javax.swing.table.DefaultTableModel;
 import java.sql.SQLException;
 import java.sql.SQLIntegrityConstraintViolationException;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -109,6 +110,84 @@ public class ShuttleAdminService {
 
     public void assignDriver(int dispatchId, String driverId, int vehicleSeq) throws SQLException {
         dao.assignDriverToDispatch(dispatchId, driverId, vehicleSeq);
+    }
+
+    // ------------------------------------------------------------------
+    // 기사 배정: 영구(기본 담당) / 임시(날짜별)
+    // ------------------------------------------------------------------
+
+    private final DriverTripDAO tripDao = new DriverTripDAO();
+
+    public static LocalDate parseDate(String text) {
+        try {
+            return LocalDate.parse(text == null ? "" : text.trim());
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("날짜를 yyyy-MM-dd 형식으로 입력하세요. (예: " + LocalDate.now() + ")");
+        }
+    }
+
+    /** 회차·호차의 기본 담당과 그 날짜 임시 배정 */
+    public ShuttleDTO.SlotAssignment getSlotAssignment(int dispatchId, int vehicleSeq, LocalDate date) throws SQLException {
+        return tripDao.selectSlot(dispatchId, vehicleSeq, date);
+    }
+
+    /** 배정하려는 기사의 시간이 겹치는 운행 목록. date 가 null 이면 기본 담당(영구) 기준, 있으면 그날 기준 */
+    public List<String> findAssignConflicts(String driverId, int dispatchId, LocalDate date) throws SQLException {
+        if (driverId == null || driverId.isBlank()) return List.of();
+        return date == null ? tripDao.findPermanentConflicts(driverId, dispatchId)
+                : tripDao.findDateConflicts(driverId, dispatchId, date);
+    }
+
+    /** 임시 배정: 그 날짜에만 driverId 가 운행 (null 이면 그날 이 호차는 담당 기사 없음) */
+    public void assignTemporary(int dispatchId, int vehicleSeq, String driverId, LocalDate date, String reason) throws SQLException {
+        if (date == null) throw new IllegalArgumentException("임시 배정할 날짜를 입력하세요.");
+        if (date.isBefore(LocalDate.now())) throw new IllegalArgumentException("지난 날짜에는 임시 배정할 수 없습니다.");
+        if (driverId != null && tripDao.selectDriverBus(driverId) == null) {
+            throw new IllegalArgumentException("해당 기사(" + driverId + ")와 1:1 매칭된 전담 버스가 없습니다.");
+        }
+        if (reason != null && reason.trim().length() > 100) throw new IllegalArgumentException("변경 사유는 100자 이내로 입력하세요.");
+        tripDao.upsertOverride(date, dispatchId, vehicleSeq, driverId, reason);
+    }
+
+    /** 임시 배정 해제: 그날도 기본 담당 기사가 운행 */
+    public boolean clearTemporary(int dispatchId, int vehicleSeq, LocalDate date) throws SQLException {
+        return tripDao.deleteOverride(date, dispatchId, vehicleSeq) > 0;
+    }
+
+    // ------------------------------------------------------------------
+    // 기사 앱 (소켓 서버 GET_MY_TRIPS / REPORT_STATUS)
+    // ------------------------------------------------------------------
+
+    public DriverTripDAO.ServiceDay getServiceDay(LocalDate date) throws SQLException {
+        return tripDao.resolveServiceDay(date);
+    }
+
+    public List<ShuttleDTO.AssignedTrip> getEffectiveTrips(String driverId, DriverTripDAO.ServiceDay day) throws SQLException {
+        return tripDao.selectEffectiveTrips(driverId, day);
+    }
+
+    public List<ShuttleDTO.TripStop> getTripStops(int dispatchId) throws SQLException {
+        return tripDao.selectStops(dispatchId);
+    }
+
+    /** 경유지까지 포함한 실제 운행 순서 정거장 (기사 앱의 이전/다음 정거장용) */
+    public List<ShuttleDTO.TripStop> getTripPathStops(int dispatchId) throws SQLException {
+        return tripDao.selectPathStops(dispatchId);
+    }
+
+    public Map<String, ShuttleDTO.OperationReport> getReports(LocalDate date) throws SQLException {
+        return tripDao.selectReports(date);
+    }
+
+    /** [bus_id, capacity, plate] 또는 null */
+    public Object[] getDriverBus(String driverId) throws SQLException {
+        return tripDao.selectDriverBus(driverId);
+    }
+
+    public ShuttleDTO.OperationReport saveReport(LocalDate date, int dispatchId, int vehicleSeq, String driverId,
+                                                 Integer busId, String stationName, int passengers, String status)
+            throws SQLException {
+        return tripDao.upsertReport(date, dispatchId, vehicleSeq, driverId, busId, stationName, passengers, status);
     }
 
     public void addScheduleDispatch(
