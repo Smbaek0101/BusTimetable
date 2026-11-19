@@ -1,8 +1,6 @@
 package com.example.sunmoonbustimetable;
 
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.os.Build;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.EditText;
@@ -11,7 +9,6 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -34,10 +31,6 @@ public class LoginActivity extends AppCompatActivity {
 
         setupLogin();
     }
-
-    // Android 17(API 37)부터 사설망(10.0.2.2, 192.168.x.x) 접속에 필요한 "근처 기기 > 로컬 네트워크" 권한
-    private static final String PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
-    private static final int API_LOCAL_NETWORK_PERMISSION = 37;
 
     private EditText idInput;
     private EditText passwordInput;
@@ -74,17 +67,12 @@ public class LoginActivity extends AppCompatActivity {
                 return;
             }
 
-            if (needsLocalNetworkPermission()) {
-                localNetworkPermission.launch(PERMISSION_LOCAL_NETWORK);
+            if (ServerConfig.needsLocalNetworkPermission(this)) {
+                localNetworkPermission.launch(ServerConfig.LOCAL_NETWORK_PERMISSION);
                 return;
             }
             login();
         });
-    }
-
-    private boolean needsLocalNetworkPermission() {
-        return Build.VERSION.SDK_INT >= API_LOCAL_NETWORK_PERMISSION
-                && ContextCompat.checkSelfPermission(this, PERMISSION_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED;
     }
 
     private void login() {

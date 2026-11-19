@@ -27,7 +27,19 @@
     <string name="bus_detail_next_stop">다음 정류장</string>
 
     <!-- 버스 정보 표시 -->
-    <string name="bus_schedule_source">기본 시간표 · 실시간 정보 미연결</string>
+    <string name="bus_schedule_source">기본 시간표 · 기사 보고 정보 없음</string>
+    <string name="bus_live_reports_available">기본 시간표 · 기사 보고 포함</string>
+    <string name="bus_live_reports_loading">기본 시간표 · 기사 보고 조회 중</string>
+    <string name="bus_live_reports_unavailable">기본 시간표 · 기사 보고를 불러올 수 없음</string>
+    <string name="driver_leg_unknown">방향 미상</string>
+    <string name="driver_stop_unreported">보고된 정거장 없음</string>
+    <string name="driver_choose_leg">이전 버튼으로 %1$s, 다음 버튼으로 %2$s 선택</string>
+    <string name="driver_leg_to_campus">등교</string>
+    <string name="driver_leg_from_campus">하교</string>
+    <string name="bus_trip_vehicle_direction">%1$s · %2$d호차</string>
+    <string name="bus_vehicle_seq">%1$d호차</string>
+    <string name="bus_report_source">기본 시간표 · 기사 보고 %1$s</string>
+    <string name="bus_reported_station">마지막 보고 정류장 · %1$s</string>
     <string name="bus_refresh_countdown">자동 갱신까지 %1$d초</string>
     <string name="bus_refresh_loading">조회 중…</string>
     <string name="bus_last_checked">마지막 조회 %1$s</string>

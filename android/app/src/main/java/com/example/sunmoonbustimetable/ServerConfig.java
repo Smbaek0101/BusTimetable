@@ -1,5 +1,11 @@
 package com.example.sunmoonbustimetable;
 
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
+
+import androidx.core.content.ContextCompat;
+
 /**
  * 관리자 프로그램(소켓 서버) 접속 정보. 서버 주소는 이 파일 한 곳에만 적는다. (소켓 통신 명세서 2장)
  */
@@ -17,6 +23,13 @@ public final class ServerConfig {
     public static final int RESPONSE_TIMEOUT_MS = 10_000;
     public static final int PING_INTERVAL_MS = 30_000;
     public static final int RECONNECT_MAX_DELAY_SEC = 30;
+
+    static final String LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
+
+    static boolean needsLocalNetworkPermission(Context context) {
+        return Build.VERSION.SDK_INT >= 37
+                && ContextCompat.checkSelfPermission(context, LOCAL_NETWORK_PERMISSION) != PackageManager.PERMISSION_GRANTED;
+    }
 
     private ServerConfig() {
     }

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import java.sql.SQLException;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -21,9 +22,12 @@ public class RequestRouter {
     /** 명세서에는 있지만 아직 구현하지 않은 명령 (2~4단계) */
     private static final Set<String> PLANNED_COMMANDS = Set.of(
             "GET_ROUTES", "GET_SCHEDULE", "GET_SERVICE_DAY",
-            "GET_NOTICES", "GET_POSTS", "GET_POST", "CREATE_POST",
-            "GET_BUS_STATUS");
+            "GET_NOTICES", "GET_POSTS", "GET_POST", "CREATE_POST");
 
+    private static final ZoneId SERVICE_ZONE = ZoneId.of("Asia/Seoul");
+    private static final Map<String, String> PUBLIC_ROUTES = Map.of(
+            "cheonan", "천안역", "cheonan_asan", "천안아산역",
+            "cheonan_terminal", "천안터미널", "onyang", "온양온천역");
     private static final Set<String> REPORT_STATUSES = Set.of("WAITING", "RUNNING", "COMPLETED", "DELAYED");
 
     private final ShuttleServer server;
@@ -54,6 +58,8 @@ public class RequestRouter {
                     return getMyTrips(client, data);
                 case "REPORT_STATUS":
                     return reportStatus(client, data);
+                case "GET_BUS_STATUS":
+                    return getBusStatus(data);
                 default:
                     if (PLANNED_COMMANDS.contains(cmd)) {
                         throw new ApiException(ApiException.UNKNOWN_COMMAND, "아직 지원하지 않는 명령입니다 (구현 예정): " + cmd);
@@ -170,7 +176,7 @@ public class RequestRouter {
         String dateText = ClientHandler.getString(data, "date");
         LocalDate date;
         try {
-            date = (dateText == null || dateText.isBlank()) ? LocalDate.now() : LocalDate.parse(dateText.trim());
+            date = (dateText == null || dateText.isBlank()) ? LocalDate.now(SERVICE_ZONE) : LocalDate.parse(dateText.trim());
         } catch (java.time.format.DateTimeParseException e) {
             throw ApiException.validation("date", "날짜는 yyyy-MM-dd 형식이어야 합니다.");
         }
@@ -226,6 +232,7 @@ public class RequestRouter {
                 JsonObject po = new JsonObject();
                 po.addProperty("station", s.stationName);
                 po.addProperty("stop", !"PASS_THROUGH".equals(s.status));
+                if (s.leg != null) po.addProperty("leg", s.leg);
                 if (s.time != null) po.addProperty("time", s.time);
                 path.add(po);
             }
@@ -254,12 +261,16 @@ public class RequestRouter {
             throw ApiException.validation("passengers", "탑승 인원은 숫자여야 합니다.");
         }
         String station = ClientHandler.getString(data, "station");
+        String requestedLeg = ClientHandler.getString(data, "leg");
+        if (requestedLeg != null && !"TO_CAMPUS".equals(requestedLeg) && !"FROM_CAMPUS".equals(requestedLeg)) {
+            throw ApiException.validation("leg", "운행 구간은 등교 또는 하교여야 합니다.");
+        }
         String status = ClientHandler.getString(data, "status");
         if (status == null || status.isBlank()) status = "RUNNING";
         if (!REPORT_STATUSES.contains(status)) throw ApiException.validation("status", "운행 상태 값이 올바르지 않습니다.");
 
         // 오늘 이 기사에게 실제로 배정된 운행인지 확인 (기본 담당 + 임시 배정 기준)
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(SERVICE_ZONE);
         ShuttleDTO.AssignedTrip mine = null;
         for (ShuttleDTO.AssignedTrip t : service.getEffectiveTrips(client.getDriverId(), service.getServiceDay(today))) {
             if (t.dispatchId == dispatchId && t.vehicleSeq == vehicleSeq) {
@@ -274,22 +285,78 @@ public class RequestRouter {
         if (passengers < 0 || passengers > capacity) {
             throw ApiException.validation("passengers", "탑승 인원은 0~" + capacity + "명이어야 합니다.");
         }
-        if (station != null) {
-            boolean found = false;
-            for (ShuttleDTO.TripStop s : service.getTripPathStops(dispatchId)) {
-                if (station.equals(s.stationName)) {
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) throw ApiException.validation("station", "이 회차에 없는 정거장입니다: " + station);
-        }
+        String leg = reportLeg(mine, station, requestedLeg);
 
         ShuttleDTO.OperationReport saved = service.saveReport(today, dispatchId, vehicleSeq, client.getDriverId(),
-                bus != null ? (Integer) bus[0] : null, station, passengers, status);
+                bus != null ? (Integer) bus[0] : null, station, leg, passengers, status);
         server.log(client.describe() + " 운행 보고: " + lineOf(mine.routeName) + " " + mine.turnNumber + "회 "
                 + passengers + "명" + (station != null ? " @ " + station : ""));
         return reportJson(saved);
+    }
+
+    private String reportLeg(ShuttleDTO.AssignedTrip trip, String station, String requestedLeg)
+            throws ApiException, SQLException {
+        if (station == null) {
+            if (requestedLeg != null) throw ApiException.validation("station", "운행 구간을 저장하려면 정거장이 필요합니다.");
+            return "ROUND_TRIP".equals(trip.directionType) ? null : trip.directionType;
+        }
+
+        boolean stationFound = false;
+        Set<String> legs = new java.util.HashSet<>();
+        for (ShuttleDTO.TripStop stop : service.getTripPathStops(trip.dispatchId)) {
+            if (!station.equals(stop.stationName)) continue;
+            stationFound = true;
+            if (stop.leg != null) legs.add(stop.leg);
+        }
+        if (!stationFound) throw ApiException.validation("station", "이 회차에 없는 정거장입니다: " + station);
+        if (legs.isEmpty() && !"ROUND_TRIP".equals(trip.directionType)) legs.add(trip.directionType);
+        if (requestedLeg != null) {
+            if (!legs.contains(requestedLeg)) {
+                throw ApiException.validation("leg", "선택한 정거장과 운행 구간이 일치하지 않습니다.");
+            }
+            return requestedLeg;
+        }
+        return legs.size() == 1 ? legs.iterator().next() : null;
+    }
+
+    private JsonObject getBusStatus(JsonObject data) throws ApiException, SQLException {
+        String routeKey = ClientHandler.getString(data, "routeKey");
+        String line = routeKey == null ? null : PUBLIC_ROUTES.get(routeKey);
+        if (line == null) throw ApiException.validation("routeKey", "지원하는 노선을 선택해 주세요.");
+
+        String dateText = ClientHandler.getString(data, "date");
+        LocalDate date;
+        try {
+            date = dateText == null ? LocalDate.now(SERVICE_ZONE) : LocalDate.parse(dateText);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw ApiException.validation("date", "날짜는 yyyy-MM-dd 형식이어야 합니다.");
+        }
+        DriverTripDAO.ServiceDay day = service.getServiceDay(date);
+        JsonArray trips = new JsonArray();
+        if (day.dayCode != null) {
+            String prefix = switch (day.dayCode) {
+                case "SAT" -> "6";
+                case "SUN" -> "7";
+                default -> "weekday";
+            };
+            for (ShuttleDTO.PublicBusStatus bus : service.getPublicBusStatuses(day, line)) {
+                if (bus.departure == null) continue;
+                String direction = "TO_CAMPUS".equals(bus.report.leg) ? "in" : "out";
+                JsonObject trip = new JsonObject();
+                trip.addProperty("scheduleKey", prefix + "-" + bus.turn + "-" + direction);
+                trip.addProperty("departure", bus.departure);
+                trip.addProperty("dispatchId", bus.dispatchId);
+                trip.addProperty("vehicleSeq", bus.vehicleSeq);
+                trip.addProperty("capacity", bus.capacity);
+                trip.add("lastReport", reportJson(bus.report));
+                trips.add(trip);
+            }
+        }
+        JsonObject response = new JsonObject();
+        response.addProperty("date", date.toString());
+        response.addProperty("routeKey", routeKey);
+        response.add("trips", trips);
+        return response;
     }
 
     private static JsonObject reportJson(ShuttleDTO.OperationReport r) {
@@ -299,6 +366,7 @@ public class RequestRouter {
         else o.add("station", JsonNull.INSTANCE);
         o.addProperty("status", r.status);
         o.addProperty("updatedAt", r.updatedAt);
+        o.addProperty("leg", r.leg);
         return o;
     }
 

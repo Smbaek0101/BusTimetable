@@ -82,7 +82,11 @@ final class HomeEvent {
         timetableStatus = screen.findViewById(R.id.bus_home_timetable_status);
         timetable = screen.findViewById(R.id.bus_home_timetable_container);
         routeButton.setOnClickListener(this::openRouteMenu);
-        screen.findViewById(R.id.bus_home_refresh).setOnClickListener(view -> refresh.refreshNow());
+        screen.findViewById(R.id.bus_home_refresh).setOnClickListener(view -> refreshNow());
+    }
+
+    void refreshNow() {
+        refresh.refreshNow();
     }
 
     private void setupFilters() {
@@ -128,10 +132,25 @@ final class HomeEvent {
     }
 
     private void setupRefresh() {
-        refresh = new BusRefresh<>(new DataCallback<List<BusTrip>>() {
+        refresh = new BusRefresh<>(new BusRefresh.Callback<List<BusTrip>>() {
+            @Override
+            public void onLocal(List<BusTrip> trips) {
+                if (loadedTrips == null) showTrips(trips);
+                setText(R.id.bus_home_source, context.getText(R.string.bus_live_reports_loading));
+            }
+
+            @Override
+            public void onUnavailable(List<BusTrip> trips) {
+                showTrips(trips);
+                setText(R.id.bus_home_source, context.getText(R.string.bus_live_reports_unavailable));
+            }
+
             @Override
             public void onSuccess(List<BusTrip> trips) {
                 showTrips(trips);
+                boolean reports = trips.stream().anyMatch(trip -> !trip.reportedAt.isEmpty());
+                setText(R.id.bus_home_source, context.getText(reports
+                        ? R.string.bus_live_reports_available : R.string.bus_schedule_source));
                 updatedAt.setText(context.getString(R.string.bus_last_checked, timeFormat.format(new Date())));
             }
 
@@ -169,7 +188,7 @@ final class HomeEvent {
         timetable.removeAllViews();
         showTimetableStatus(0);
         updatedAt.setText(null);
-        refresh.setQuery(() -> repository.loadTodayTrips(route));
+        refresh.setQuery(callback -> repository.loadTodayTrips(route, callback));
     }
 
     private void showTrips(List<BusTrip> trips) {
@@ -226,7 +245,7 @@ final class HomeEvent {
         card.setClickable(trip != null);
         card.setFocusable(trip != null);
         setText(R.id.bus_home_route_name, trip == null ? null :
-                context.getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
+                tripDirection(trip));
         setText(R.id.bus_home_departure_time, trip == null ? null : formatTime(trip));
         setText(R.id.bus_home_countdown, trip == null ? null : departureCountdown(trip, now));
         setText(R.id.bus_home_remaining_seats, trip == null ? null : seatText(trip));
@@ -249,7 +268,7 @@ final class HomeEvent {
     private View createTripRow(BusTrip trip, boolean isNext, long now) {
         View row = LayoutInflater.from(context).inflate(R.layout.item_bus_trip, timetable, false);
         ((TextView) row.findViewById(R.id.bus_trip_departure_time)).setText(formatTime(trip));
-        String route = context.getString(R.string.bus_trip_direction, trip.origin(), trip.destination());
+        String route = tripDirection(trip);
         // 관리자 시간표의 "순번" 열처럼 회차 번호를 앞에 표시
         ((TextView) row.findViewById(R.id.bus_trip_direction)).setText(trip.turn == Integer.MAX_VALUE ? route
                 : context.getString(R.string.bus_trip_turn, trip.turn) + " · " + route);
@@ -260,6 +279,12 @@ final class HomeEvent {
         row.setOnClickListener(view -> openTrip(trip));
         row.setFocusable(true);
         return row;
+    }
+
+    private String tripDirection(BusTrip trip) {
+        String text = context.getString(R.string.bus_trip_direction, trip.origin(), trip.destination());
+        return trip.vehicleSeq == 0 ? text
+                : context.getString(R.string.bus_trip_vehicle_direction, text, trip.vehicleSeq);
     }
 
     private String formatTime(BusTrip trip) {
@@ -295,6 +320,6 @@ final class HomeEvent {
     }
 
     private void openTrip(BusTrip trip) {
-        context.startActivity(BusDetailActivity.createIntent(context, trip.id));
+        context.startActivity(BusDetailActivity.createIntent(context, trip.id, trip.vehicleSeq));
     }
 }

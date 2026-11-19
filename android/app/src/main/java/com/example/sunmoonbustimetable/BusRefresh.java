@@ -4,36 +4,42 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
-import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.IntConsumer;
 
 final class BusRefresh<T> {
+    interface Callback<T> extends DataCallback<T> {
+        void onLocal(T result);
+        void onUnavailable(T result);
+    }
+
+    interface Query<T> {
+        void run(Callback<T> result) throws Exception;
+    }
+
     private static final long INTERVAL_MILLIS = 60_000;
     private static final int LOADING = 0;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private final DataCallback<T> callback;
+    private final Callback<T> callback;
     private final IntConsumer showSeconds;
     private final Runnable tick = this::updateCountdown;
 
-    private Callable<T> query;
+    private Query<T> query;
     private boolean active;
     private boolean running;
-    private boolean refreshPending;
     private long requestVersion;
     private long nextRefreshAt;
 
-    BusRefresh(DataCallback<T> callback, IntConsumer showSeconds) {
+    BusRefresh(Callback<T> callback, IntConsumer showSeconds) {
         this.callback = callback;
         this.showSeconds = showSeconds;
     }
 
-    void setQuery(Callable<T> newQuery) {
+    void setQuery(Query<T> newQuery) {
         query = newQuery;
-        requestVersion++;
         if (active) requestRefresh();
     }
 
@@ -46,7 +52,7 @@ final class BusRefresh<T> {
     void stop() {
         active = false;
         requestVersion++;
-        refreshPending = false;
+        running = false;
         main.removeCallbacks(tick);
     }
 
@@ -63,42 +69,47 @@ final class BusRefresh<T> {
         if (query == null) return;
         main.removeCallbacks(tick);
         showSeconds.accept(LOADING);
-        if (running) {
-            refreshPending = true;
-            return;
-        }
-
         running = true;
-        refreshPending = false;
         nextRefreshAt = SystemClock.elapsedRealtime() + INTERVAL_MILLIS;
-        long version = requestVersion;
-        Callable<T> currentQuery = query;
+        long version = ++requestVersion;
+        Query<T> currentQuery = query;
         worker.execute(() -> runQuery(version, currentQuery));
     }
 
-    private void runQuery(long version, Callable<T> currentQuery) {
+    private void runQuery(long version, Query<T> currentQuery) {
         try {
-            T result = currentQuery.call();
-            main.post(() -> complete(version, result, null));
+            currentQuery.run(new Callback<T>() {
+                @Override
+                public void onLocal(T result) {
+                    main.post(() -> {
+                        if (active && version == requestVersion) callback.onLocal(result);
+                    });
+                }
+
+                @Override
+                public void onSuccess(T result) {
+                    main.post(() -> complete(version, () -> callback.onSuccess(result)));
+                }
+
+                @Override
+                public void onUnavailable(T result) {
+                    main.post(() -> complete(version, () -> callback.onUnavailable(result)));
+                }
+
+                @Override
+                public void onError(Exception error) {
+                    main.post(() -> complete(version, () -> callback.onError(error)));
+                }
+            });
         } catch (Exception error) {
-            main.post(() -> complete(version, null, error));
+            main.post(() -> complete(version, () -> callback.onError(error)));
         }
     }
 
-    private void complete(long version, T result, Exception error) {
+    private void complete(long version, Runnable deliver) {
+        if (!active || version != requestVersion) return;
         running = false;
-        if (!active) return;
-        if (refreshPending) {
-            requestRefresh();
-            return;
-        }
-        if (version != requestVersion) return;
-
-        if (error == null) {
-            callback.onSuccess(result);
-        } else {
-            callback.onError(error);
-        }
+        deliver.run();
         updateCountdown();
     }
 

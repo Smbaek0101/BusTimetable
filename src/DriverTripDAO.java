@@ -160,7 +160,7 @@ public class DriverTripDAO {
      * 기사가 실제로 지나가는 모든 정거장(경유지 포함)을 운행 순서대로.
      * 노선의 하교 경로(from_campus_path)·등교 경로(to_campus_path) 문자열을 기준으로 만들고,
      * 시간표(timetable_detail)에 있는 정거장은 그 상태·예정 시각을, 없는 곳은 PASS_THROUGH(경유)로 채운다.
-     *  - 왕복: 하교 경로 전체 + 회차 지점 다음부터의 등교 경로
+     *  - 왕복: 하교 경로 전체 + 회차 지점부터의 등교 경로
      *  - 등교 전용: 등교 경로를 이 회차가 실제로 출발하는 정거장(SKIP 이 아닌 첫 정거장)부터
      *  - 하교 전용: 하교 경로 전체
      */
@@ -194,9 +194,9 @@ public class DriverTripDAO {
         List<String> from = resolvePath(fromPath, stationNames, true);
         List<String> to = resolvePath(toPath, stationNames, false);
 
-        List<String> names = new ArrayList<>();
+        List<ShuttleDTO.TripStop> result = new ArrayList<>();
         if ("FROM_CAMPUS".equals(direction)) {
-            names.addAll(from);
+            appendPathStops(result, from, byName, "FROM_CAMPUS");
         } else if ("TO_CAMPUS".equals(direction)) {
             int start = 0;
             for (int i = 0; i < to.size(); i++) {
@@ -206,28 +206,33 @@ public class DriverTripDAO {
                     break;
                 }
             }
-            names.addAll(to.subList(start, to.size()));
-        } else {   // ROUND_TRIP
-            names.addAll(from);
+            appendPathStops(result, to.subList(start, to.size()), byName, "TO_CAMPUS");
+        } else {
+            // 회차 지점의 하교 도착과 등교 출발을 별도 단계로 둠.
             String turnaround = from.isEmpty() ? null : from.get(from.size() - 1);
             int idx = to.indexOf(turnaround);
-            for (int i = (idx >= 0 ? idx + 1 : 0); i < to.size(); i++) {
-                if (!names.contains(to.get(i)) || i == to.size() - 1) names.add(to.get(i));
+            appendPathStops(result, from, byName, "FROM_CAMPUS");
+            if (idx >= 0 && !result.isEmpty()) {
+                ShuttleDTO.TripStop arrival = result.get(result.size() - 1);
+                if (turnaround.equals(arrival.stationName)) arrival.time = null;
             }
-        }
-
-        List<ShuttleDTO.TripStop> result = new ArrayList<>();
-        for (String name : names) {
-            ShuttleDTO.TripStop t = byName.get(name);
-            if (t != null && "SKIP".equals(t.status)) continue;   // 이 회차가 정차하지 않는 정거장
-            if (t == null) {
-                t = new ShuttleDTO.TripStop();
-                t.stationName = name;
-                t.status = "PASS_THROUGH";
-            }
-            result.add(t);
+            appendPathStops(result, to.subList(Math.max(0, idx), to.size()), byName, "TO_CAMPUS");
         }
         return result.isEmpty() ? timetable : result;
+    }
+
+    private static void appendPathStops(List<ShuttleDTO.TripStop> result, List<String> names,
+                                        Map<String, ShuttleDTO.TripStop> timetable, String leg) {
+        for (String name : names) {
+            ShuttleDTO.TripStop scheduled = timetable.get(name);
+            if (scheduled != null && "SKIP".equals(scheduled.status)) continue;
+            ShuttleDTO.TripStop stop = new ShuttleDTO.TripStop();
+            stop.stationName = name;
+            stop.leg = leg;
+            stop.status = scheduled == null ? "PASS_THROUGH" : scheduled.status;
+            if (scheduled != null) stop.time = scheduled.time;
+            result.add(stop);
+        }
     }
 
     /**
@@ -438,13 +443,14 @@ public class DriverTripDAO {
 
     /** (날짜, 회차, 호차) 의 운행 현황을 저장 (이미 있으면 바꿈) */
     public ShuttleDTO.OperationReport upsertReport(LocalDate date, int dispatchId, int vehicleSeq, String driverId,
-                                                   Integer busId, String stationName, int passengers, String status)
+                                                   Integer busId, String stationName, String leg, int passengers, String status)
             throws SQLException {
         String sql = "INSERT INTO operation_log (operation_date, dispatch_id, vehicle_seq, driver_id, bus_id, " +
-                "                           current_station_id, current_passengers, status) " +
-                "VALUES (?, ?, ?, ?, ?, (SELECT station_id FROM station WHERE station_name = ?), ?, ?) " +
+                "                           current_station_id, current_leg, current_passengers, status) " +
+                "VALUES (?, ?, ?, ?, ?, (SELECT station_id FROM station WHERE station_name = ?), ?, ?, ?) " +
                 "ON DUPLICATE KEY UPDATE driver_id = VALUES(driver_id), bus_id = VALUES(bus_id), " +
-                "  current_station_id = VALUES(current_station_id), current_passengers = VALUES(current_passengers), " +
+                "  current_station_id = VALUES(current_station_id), current_leg = VALUES(current_leg), " +
+                "  current_passengers = VALUES(current_passengers), " +
                 "  status = VALUES(status), updated_at = CURRENT_TIMESTAMP";
         try (Connection conn = DBConnectionManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -456,8 +462,9 @@ public class DriverTripDAO {
             else ps.setInt(5, busId);
             if (stationName == null) ps.setNull(6, Types.VARCHAR);
             else ps.setString(6, stationName);
-            ps.setInt(7, passengers);
-            ps.setString(8, status);
+            ps.setString(7, leg);
+            ps.setInt(8, passengers);
+            ps.setString(9, status);
             ps.executeUpdate();
         }
         return selectReports(date).get(dispatchId + "-" + vehicleSeq);
@@ -465,7 +472,7 @@ public class DriverTripDAO {
 
     /** 그날의 운행 보고 전체. key = "회차ID-호차" */
     public Map<String, ShuttleDTO.OperationReport> selectReports(LocalDate date) throws SQLException {
-        String sql = "SELECT ol.dispatch_id, ol.vehicle_seq, ol.current_passengers, s.station_name, ol.status, " +
+        String sql = "SELECT ol.dispatch_id, ol.vehicle_seq, ol.current_passengers, s.station_name, ol.status, ol.current_leg, " +
                 "       DATE_FORMAT(ol.updated_at, '%Y-%m-%d %H:%i:%s') AS updated " +
                 "FROM operation_log ol LEFT JOIN station s ON ol.current_station_id = s.station_id " +
                 "WHERE ol.operation_date = ?";
@@ -475,15 +482,89 @@ public class DriverTripDAO {
             ps.setObject(1, date);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
-                    ShuttleDTO.OperationReport r = new ShuttleDTO.OperationReport();
-                    r.passengers = rs.getInt("current_passengers");
-                    r.stationName = rs.getString("station_name");
-                    r.status = rs.getString("status");
-                    r.updatedAt = rs.getString("updated");
-                    map.put(rs.getInt("dispatch_id") + "-" + rs.getInt("vehicle_seq"), r);
+                    map.put(rs.getInt("dispatch_id") + "-" + rs.getInt("vehicle_seq"), readReport(rs));
                 }
             }
         }
         return map;
+    }
+
+    public List<ShuttleDTO.PublicBusStatus> selectPublicBusStatuses(ServiceDay day, String line) throws SQLException {
+        List<ShuttleDTO.PublicBusStatus> result = new ArrayList<>();
+        if (day.dayCode == null) return result;
+        String column = dayColumn(day.dayCode);
+        String dayType = switch (day.dayCode) {
+            case "SAT" -> "SATURDAY";
+            case "SUN" -> "SUNDAY";
+            default -> "WEEKDAY";
+        };
+        // 같은 노선·운행일 안에서 순번, 방향, 출발 분이 모두 같은 배차만 구별할 수 없다.
+        // 배정이나 보고가 없는 배차도 중복 판정에 포함하고, 호차는 운행 보고에서 개별 조회한다.
+        String sql = """
+                SELECT ol.dispatch_id, ol.vehicle_seq, trip.turn_number, trip.departure, b.capacity,
+                       ol.current_passengers, s.station_name, ol.status, ol.current_leg,
+                       DATE_FORMAT(ol.updated_at, '%Y-%m-%d %H:%i:%s') AS updated
+                FROM (
+                    SELECT MIN(leg.dispatch_id) AS dispatch_id, leg.turn_number, leg.report_leg, leg.departure
+                    FROM (
+                        SELECT d.dispatch_id, d.turn_number,
+                               CASE WHEN rs.direction = 'FROM_CAMPUS' THEN 'FROM_CAMPUS' ELSE 'TO_CAMPUS' END AS report_leg,
+                               TIME_FORMAT(MIN(td.scheduled_time), '%H:%i') AS departure
+                        FROM dispatch d
+                        JOIN route r ON r.route_id = d.route_id
+                        JOIN timetable_detail td ON td.dispatch_id = d.dispatch_id
+                        JOIN route_station rs ON rs.route_id = d.route_id AND rs.station_id = td.station_id
+                        WHERE SUBSTRING_INDEX(r.route_name, '_', 1) = ? AND r.day_category = ? AND d.{day} = 1
+                          AND td.stop_status = 'SCHEDULED' AND td.scheduled_time IS NOT NULL
+                          AND (d.direction_type = 'ROUND_TRIP' OR d.direction_type = rs.direction
+                               OR (d.direction_type = 'TO_CAMPUS' AND rs.direction = 'TURNAROUND'))
+                        GROUP BY d.dispatch_id, d.turn_number, report_leg
+                    ) leg
+                    GROUP BY leg.turn_number, leg.report_leg, leg.departure
+                    HAVING COUNT(*) = 1
+                ) trip
+                JOIN operation_log ol ON ol.dispatch_id = trip.dispatch_id AND ol.current_leg = trip.report_leg
+                LEFT JOIN bus b ON b.bus_id = ol.bus_id
+                LEFT JOIN station s ON s.station_id = ol.current_station_id
+                LEFT JOIN dispatch_bus_override o ON o.operation_date = ol.operation_date
+                     AND o.dispatch_id = ol.dispatch_id AND o.vehicle_seq = ol.vehicle_seq
+                WHERE ol.operation_date = ?
+                  AND ((o.override_id IS NOT NULL AND o.driver_id = ol.driver_id)
+                       OR (o.override_id IS NULL AND EXISTS (
+                           SELECT 1 FROM dispatch_bus db WHERE db.dispatch_id = ol.dispatch_id
+                             AND db.vehicle_seq = ol.vehicle_seq AND db.driver_id = ol.driver_id
+                             AND FIND_IN_SET(?, db.active_days) > 0)))
+                ORDER BY trip.turn_number, trip.departure, ol.vehicle_seq
+                """.replace("{day}", column);
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, line);
+            ps.setString(2, dayType);
+            ps.setObject(3, day.date);
+            ps.setString(4, day.dayCode);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ShuttleDTO.PublicBusStatus bus = new ShuttleDTO.PublicBusStatus();
+                    bus.dispatchId = rs.getInt("dispatch_id");
+                    bus.vehicleSeq = rs.getInt("vehicle_seq");
+                    bus.turn = rs.getInt("turn_number");
+                    bus.departure = rs.getString("departure");
+                    bus.capacity = rs.getObject("capacity", Integer.class);
+                    bus.report = readReport(rs);
+                    result.add(bus);
+                }
+            }
+        }
+        return result;
+    }
+
+    private static ShuttleDTO.OperationReport readReport(ResultSet rs) throws SQLException {
+        ShuttleDTO.OperationReport report = new ShuttleDTO.OperationReport();
+        report.passengers = rs.getInt("current_passengers");
+        report.stationName = rs.getString("station_name");
+        report.status = rs.getString("status");
+        report.updatedAt = rs.getString("updated");
+        report.leg = rs.getString("current_leg");
+        return report;
     }
 }

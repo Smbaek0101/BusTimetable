@@ -17,10 +17,22 @@ final class BusTrip {
     final Integer passengerCount;
     final int recentStopIndex;
     final int turn;              // 시간표 순번 (알 수 없으면 Integer.MAX_VALUE → 정렬 시 맨 뒤)
+    final int vehicleSeq;
+    final String reportedStation;
+    final String reportedAt;
     final boolean toCampus;      // true = 등교, false = 하교
 
     BusTrip(String id, long departureAt, List<String> stops, String vehicleName,
             Integer capacity, Integer passengerCount, int recentStopIndex) {
+        this(id, departureAt, stops, vehicleName, capacity, passengerCount, recentStopIndex, 0, "", "");
+    }
+
+    BusTrip(String id, long departureAt, List<String> stops, String vehicleName,
+            Integer capacity, Integer passengerCount, int recentStopIndex,
+            int vehicleSeq, String reportedStation, String reportedAt) {
+        this.vehicleSeq = vehicleSeq;
+        this.reportedStation = reportedStation;
+        this.reportedAt = reportedAt;
         this.id = id;
         this.departureAt = departureAt;
         this.stops = Collections.unmodifiableList(stops);

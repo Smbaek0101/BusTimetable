@@ -144,6 +144,10 @@ public class TabEvent {
         if (homeEvent != null) homeEvent.resume();
     }
 
+    void refreshHome() {
+        if (homeEvent != null) homeEvent.refreshNow();
+    }
+
     public void pause() {
         resumed = false;
         if (homeEvent != null) homeEvent.pause();

@@ -175,6 +175,10 @@ public class ShuttleAdminService {
         return tripDao.selectPathStops(dispatchId);
     }
 
+    public List<ShuttleDTO.PublicBusStatus> getPublicBusStatuses(DriverTripDAO.ServiceDay day, String line) throws SQLException {
+        return tripDao.selectPublicBusStatuses(day, line);
+    }
+
     public Map<String, ShuttleDTO.OperationReport> getReports(LocalDate date) throws SQLException {
         return tripDao.selectReports(date);
     }
@@ -185,9 +189,9 @@ public class ShuttleAdminService {
     }
 
     public ShuttleDTO.OperationReport saveReport(LocalDate date, int dispatchId, int vehicleSeq, String driverId,
-                                                 Integer busId, String stationName, int passengers, String status)
+                                                 Integer busId, String stationName, String leg, int passengers, String status)
             throws SQLException {
-        return tripDao.upsertReport(date, dispatchId, vehicleSeq, driverId, busId, stationName, passengers, status);
+        return tripDao.upsertReport(date, dispatchId, vehicleSeq, driverId, busId, stationName, leg, passengers, status);
     }
 
     public void addScheduleDispatch(

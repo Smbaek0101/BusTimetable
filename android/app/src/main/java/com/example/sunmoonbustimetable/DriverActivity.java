@@ -46,16 +46,58 @@ public class DriverActivity extends AppCompatActivity {
     private static final long REPORT_DELAY_MS = 700;
 
     /** 오늘 맡은 운행 1건 (GET_MY_TRIPS 의 trips 항목) */
-    private static final class Trip {
+    static final class Trip {
         int dispatchId;
         int vehicleSeq;
         String label;
         String lastTime;
         final List<String> stops = new ArrayList<>();   // 경유지까지 포함한 운행 순서 정거장 (pathStops)
+        final List<String> legs = new ArrayList<>();
         final List<Boolean> waypoint = new ArrayList<>(); // true = 정차하지 않고 지나가는 경유지
         final List<String> times = new ArrayList<>();     // 예정 시각 HH:mm (없으면 null)
-        int passengers;                                  // 마지막으로 저장된 값
+        int passengers;
         int stopIndex;
+        int alternateStopIndex = -1;  // 방향 미상 보고에서 같은 정거장의 다른 운행 단계
+        long reportVersion;
+        boolean saving;
+
+        String station() {
+            return stops.isEmpty() || stopIndex < 0 ? null : stops.get(stopIndex);
+        }
+
+        String leg() {
+            return stops.isEmpty() || stopIndex < 0 || alternateStopIndex >= 0 ? null : legs.get(stopIndex);
+        }
+
+        void restoreStop(String station, String leg) {
+            stopIndex = -1;
+            alternateStopIndex = -1;
+            for (int i = 0; i < stops.size(); i++) {
+                if (!stops.get(i).equals(station)) continue;
+                String candidate = legs.get(i);
+                if (leg != null && !leg.isEmpty() && !leg.equals(candidate)) continue;
+                if (stopIndex < 0) {
+                    stopIndex = i;
+                } else if (!candidate.equals(legs.get(stopIndex))) {
+                    alternateStopIndex = i;
+                    break;
+                }
+            }
+        }
+
+        boolean moveStop(int delta) {
+            if (stops.isEmpty() || delta == 0) return false;
+            if (alternateStopIndex >= 0) {
+                if (delta > 0) stopIndex = alternateStopIndex;
+                alternateStopIndex = -1;
+                return true;
+            }
+            if (stopIndex < 0 && delta < 0) return false;
+            int next = Math.max(0, Math.min(stopIndex + delta, stops.size() - 1));
+            if (stopIndex == next) return false;
+            stopIndex = next;
+            return true;
+        }
 
         String key() {
             return dispatchId + "-" + vehicleSeq;
@@ -79,8 +121,8 @@ public class DriverActivity extends AppCompatActivity {
     private Trip current;                 // 선택한 운행 (없으면 null)
     private String emptyMessage;          // 운행이 없을 때 목록에 보여줄 문구
     private int capacity = DEFAULT_CAPACITY;
-    private int passengerCount = 0;
-    private int stopIndex = 0;
+    private long reportVersion;
+    private long tripsRequestId;
     private boolean suppressSpinner;      // 코드로 목록을 바꿀 때 선택 이벤트 무시
     private Runnable pendingReport;
 
@@ -246,16 +288,18 @@ public class DriverActivity extends AppCompatActivity {
     // ------------------------------------------------------------------
 
     private void loadTrips() {
+        final long requestId = ++tripsRequestId;
+        final long versionAtRequest = reportVersion;
         ShuttleClient.getInstance().request("GET_MY_TRIPS", new JSONObject(), new ShuttleClient.Callback() {
             @Override
             public void onSuccess(JSONObject data) {
-                if (isFinishing() || isDestroyed()) return;
-                applyTrips(data);
+                if (isFinishing() || isDestroyed() || requestId != tripsRequestId) return;
+                applyTrips(data, versionAtRequest);
             }
 
             @Override
             public void onError(String code, String message, String field) {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || requestId != tripsRequestId) return;
                 if (trips.isEmpty()) {
                     emptyMessage = getString(R.string.driver_trips_failed);
                     showTripList();
@@ -266,10 +310,18 @@ public class DriverActivity extends AppCompatActivity {
         });
     }
 
-    private void applyTrips(JSONObject data) {
+    private static Trip findTrip(List<Trip> list, String key) {
+        for (Trip t : list) {
+            if (t.key().equals(key)) return t;
+        }
+        return null;
+    }
+
+    private void applyTrips(JSONObject data, long versionAtRequest) {
         if (!data.isNull("capacity")) capacity = Math.max(1, data.optInt("capacity", capacity));
 
         String keepKey = current != null ? current.key() : null;
+        List<Trip> previous = new ArrayList<>(trips);
         trips.clear();
         JSONArray arr = data.optJSONArray("trips");
         for (int i = 0; arr != null && i < arr.length(); i++) {
@@ -287,6 +339,7 @@ public class DriverActivity extends AppCompatActivity {
                     JSONObject po = path.optJSONObject(s);
                     if (po == null) continue;
                     t.stops.add(po.optString("station"));
+                    t.legs.add(po.isNull("leg") ? "" : po.optString("leg"));
                     t.waypoint.add(!po.optBoolean("stop", true));
                     t.times.add(po.isNull("time") ? null : po.optString("time", null));
                 }
@@ -296,6 +349,7 @@ public class DriverActivity extends AppCompatActivity {
                     JSONObject so = stops.optJSONObject(s);
                     if (so == null || "SKIP".equals(so.optString("status"))) continue;
                     t.stops.add(so.optString("station"));
+                    t.legs.add("");
                     t.waypoint.add("PASS_THROUGH".equals(so.optString("status")));
                     t.times.add(so.isNull("time") ? null : so.optString("time", null));
                 }
@@ -303,8 +357,18 @@ public class DriverActivity extends AppCompatActivity {
             JSONObject last = o.optJSONObject("lastReport");
             if (last != null) {
                 t.passengers = Math.min(last.optInt("passengers", 0), capacity);
-                int idx = last.isNull("station") ? -1 : t.stops.indexOf(last.optString("station"));
-                t.stopIndex = Math.max(0, idx);
+                t.restoreStop(last.isNull("station") ? null : last.optString("station"),
+                        last.isNull("leg") ? null : last.optString("leg"));
+            }
+            Trip prior = findTrip(previous, t.key());
+            if (prior != null) {
+                t.reportVersion = prior.reportVersion;
+                t.saving = prior.saving;
+                // 조회보다 늦게 편집·저장한 값은 이전 서버 스냅샷으로 덮어쓰지 않는다.
+                if (prior.saving || prior.reportVersion > versionAtRequest) {
+                    t.passengers = Math.min(prior.passengers, capacity);
+                    t.restoreStop(prior.station(), prior.leg());
+                }
             }
             trips.add(t);
         }
@@ -315,17 +379,15 @@ public class DriverActivity extends AppCompatActivity {
                     ? getString(R.string.driver_no_service_format, data.optString("reason", ""))
                     : getString(R.string.driver_no_trips);
             current = null;
+            updatedAtView.setText(null);
             showTripList();
             render();
             return;
         }
 
-        // 보고 있던 운행이 그대로 있으면 유지(화면의 현재 값도 유지), 아니면 지금 시각 이후 첫 운행 선택
-        Trip pick = null;
-        for (Trip t : trips) {
-            if (t.key().equals(keepKey)) pick = t;
-        }
-        boolean keepLocal = pick != null;
+        // 보고 있던 운행이 그대로 있으면 유지하고, 아니면 지금 시각 이후 첫 운행을 선택한다.
+        Trip pick = findTrip(trips, keepKey);
+        boolean sameTrip = pick != null;
         if (pick == null) {
             // 기기 시간대와 상관없이 한국 시간 기준 (서버 시간표가 한국 시간)
             String now = BusRepository.dateFormat("HH:mm").format(new Date());
@@ -338,10 +400,8 @@ public class DriverActivity extends AppCompatActivity {
             if (pick == null) pick = trips.get(trips.size() - 1);
         }
         showTripList();
-        if (keepLocal) {
+        if (sameTrip) {
             current = pick;
-            pick.passengers = passengerCount;
-            pick.stopIndex = clampStopIndex(stopIndex, pick);
             selectSpinner(pick);
             render();
         } else {
@@ -352,8 +412,6 @@ public class DriverActivity extends AppCompatActivity {
     /** 운행을 고르면 그 운행의 마지막 저장 값(탑승 인원, 현재 정거장)을 화면에 보여줌 */
     private void selectTrip(Trip trip) {
         current = trip;
-        passengerCount = trip.passengers;
-        stopIndex = clampStopIndex(trip.stopIndex, trip);
         selectSpinner(trip);
         updatedAtView.setText(null);
         render();
@@ -390,11 +448,15 @@ public class DriverActivity extends AppCompatActivity {
         if (current == null) return;
         if (pendingReport != null) handler.removeCallbacks(pendingReport);
         final Trip trip = current;
-        final int passengers = passengerCount;
-        final String station = trip.stops.isEmpty() ? null : trip.stops.get(stopIndex);
+        final long version = ++reportVersion;
+        trip.reportVersion = version;
+        trip.saving = true;
+        final int passengers = trip.passengers;
+        final String station = trip.station();
+        final String leg = trip.leg();
         pendingReport = () -> {
             pendingReport = null;
-            sendReport(trip, passengers, station);
+            sendReport(trip, version, passengers, station, leg);
         };
         updatedAtView.setText(R.string.driver_saving);
         handler.postDelayed(pendingReport, REPORT_DELAY_MS);
@@ -410,21 +472,30 @@ public class DriverActivity extends AppCompatActivity {
         }
     }
 
-    private void sendReport(Trip trip, int passengers, String station) {
+    private Trip finishReport(String key, long version) {
+        Trip trip = findTrip(trips, key);
+        if (trip == null || trip.reportVersion != version) return null;
+        trip.saving = false;
+        trip.reportVersion = ++reportVersion;
+        return trip;
+    }
+
+    private void sendReport(Trip trip, long version, int passengers, String station, String leg) {
         JSONObject data = new JSONObject();
         try {
             data.put("dispatchId", trip.dispatchId);
             data.put("vehicleSeq", trip.vehicleSeq);
             data.put("passengers", passengers);
             if (station != null) data.put("station", station);
+            if (leg != null && !leg.isEmpty()) data.put("leg", leg);
         } catch (JSONException ignored) {
         }
         ShuttleClient.getInstance().request("REPORT_STATUS", data, new ShuttleClient.Callback() {
             @Override
             public void onSuccess(JSONObject res) {
-                trip.passengers = passengers;
-                trip.stopIndex = Math.max(0, trip.stops.indexOf(station));
-                if (isFinishing() || isDestroyed() || trip != current || pendingReport != null) return;
+                if (isFinishing() || isDestroyed()) return;
+                Trip saved = finishReport(trip.key(), version);
+                if (saved == null || saved != current) return;
                 String updated = res.optString("updatedAt", "");
                 updatedAtView.setText(getString(R.string.driver_updated_at_format,
                         updated.length() >= 19 ? updated.substring(11) : updated));
@@ -433,9 +504,11 @@ public class DriverActivity extends AppCompatActivity {
             @Override
             public void onError(String code, String message, String field) {
                 if (isFinishing() || isDestroyed()) return;
+                Trip failed = finishReport(trip.key(), version);
+                if ("FORBIDDEN".equals(code)) loadTrips();
+                if (failed == null || failed != current) return;
                 updatedAtView.setText(getString(R.string.driver_report_failed, message));
                 Toast.makeText(DriverActivity.this, message, Toast.LENGTH_LONG).show();
-                if ("FORBIDDEN".equals(code)) loadTrips();   // 관리자가 배정을 바꾼 경우 → 목록 새로 받기
             }
         });
     }
@@ -470,14 +543,14 @@ public class DriverActivity extends AppCompatActivity {
         hideKeyboard();
         if (current == null) return;
 
-        int next = passengerCount + delta;
+        int next = current.passengers + delta;
         if (next < 0) return;
         if (next > capacity) {
             Toast.makeText(this, getString(R.string.driver_capacity_exceeded, capacity),
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        passengerCount = next;
+        current.passengers = next;
         render();
         scheduleReport();
     }
@@ -491,8 +564,8 @@ public class DriverActivity extends AppCompatActivity {
                         Toast.LENGTH_SHORT).show();
                 typed = capacity;
             }
-            if (typed != passengerCount) {
-                passengerCount = typed;
+            if (typed != current.passengers) {
+                current.passengers = typed;
                 scheduleReport();
             }
         }
@@ -537,26 +610,22 @@ public class DriverActivity extends AppCompatActivity {
         commitInput();
         releaseFocus();
         hideKeyboard();
-        if (current == null) return;
-
-        int next = clampStopIndex(stopIndex + delta, current);
-        if (next == stopIndex) return;
-
-        stopIndex = next;
+        if (current == null || !current.moveStop(delta)) return;
         render();
         scheduleReport();
     }
 
-    private static int clampStopIndex(int index, Trip trip) {
-        if (trip == null || trip.stops.isEmpty()) return 0;
-        return Math.max(0, Math.min(index, trip.stops.size() - 1));
-    }
-
     /** 정거장 부가 정보: 경유지면 "경유", 예정 시각이 있으면 "08:25 예정", 없으면 null */
     private String stopDetail(Trip trip, int index) {
-        if (index < trip.waypoint.size() && trip.waypoint.get(index)) return getString(R.string.driver_stop_waypoint);
-        String time = index < trip.times.size() ? trip.times.get(index) : null;
-        return time == null ? null : getString(R.string.driver_stop_time_format, time);
+        String detail = null;
+        if (trip.waypoint.get(index)) detail = getString(R.string.driver_stop_waypoint);
+        else if (trip.times.get(index) != null) detail = getString(R.string.driver_stop_time_format, trip.times.get(index));
+
+        String leg = trip.legs.get(index);
+        if (leg.isEmpty()) return detail;
+        String direction = getString("TO_CAMPUS".equals(leg)
+                ? R.string.driver_leg_to_campus : R.string.driver_leg_from_campus);
+        return detail == null ? direction : direction + " · " + detail;
     }
 
     private void showStopInfo() {
@@ -569,7 +638,24 @@ public class DriverActivity extends AppCompatActivity {
             nextStopButton.setEnabled(false);
             return;
         }
+        int stopIndex = current.stopIndex;
+        if (stopIndex < 0) {
+            currentStopView.setText(R.string.driver_stop_unreported);
+            stopProgressView.setText(null);
+            nextStopView.setText(getString(R.string.driver_next_stop_format, stops.get(0)));
+            prevStopButton.setEnabled(false);
+            nextStopButton.setEnabled(true);
+            return;
+        }
         currentStopView.setText(stops.get(stopIndex));
+        if (current.alternateStopIndex >= 0) {
+            stopProgressView.setText(R.string.driver_leg_unknown);
+            nextStopView.setText(getString(R.string.driver_choose_leg,
+                    stopDetail(current, stopIndex), stopDetail(current, current.alternateStopIndex)));
+            prevStopButton.setEnabled(true);
+            nextStopButton.setEnabled(true);
+            return;
+        }
         // 진행 위치 + 경유/예정 시각 (예: "2 / 5 · 경유", "4 / 5 · 08:25 예정")
         String progress = getString(R.string.driver_stop_progress_format, stopIndex + 1, stops.size());
         String detail = stopDetail(current, stopIndex);
@@ -630,6 +716,7 @@ public class DriverActivity extends AppCompatActivity {
         findViewById(R.id.driver_count_edit).setEnabled(enabled);
         countInput.setEnabled(enabled);
 
+        int passengerCount = enabled ? current.passengers : 0;
         String text = String.valueOf(passengerCount);
         if (!text.equals(countInput.getText().toString())) {
             countInput.setText(text);

@@ -126,6 +126,7 @@ public class ShuttleDTO {
         public String time;           // HH:mm (SCHEDULED 일 때)
         public Integer minOffset;
         public Integer maxOffset;
+        public String leg;            // FROM_CAMPUS / TO_CAMPUS
     }
 
     // 5-3. 기사 앱이 보고한 운행 현황 (operation_log 1행)
@@ -134,6 +135,16 @@ public class ShuttleDTO {
         public String stationName;
         public String status;
         public String updatedAt;      // yyyy-MM-dd HH:mm:ss
+        public String leg;
+    }
+
+    public static class PublicBusStatus {
+        public int dispatchId;
+        public int vehicleSeq;
+        public int turn;
+        public String departure;
+        public Integer capacity;
+        public OperationReport report;
     }
 
     // 5-4. 배정 슬롯(회차 × 호차)의 기본 담당과 특정 날짜 임시 배정

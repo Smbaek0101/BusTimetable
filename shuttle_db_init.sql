@@ -134,6 +134,7 @@ CREATE TABLE operation_log (
     driver_id VARCHAR(30) NULL COMMENT '보고한 기사',
     bus_id INT NULL COMMENT '보고 당시 차량',
     current_station_id INT NULL,
+    current_leg ENUM('TO_CAMPUS', 'FROM_CAMPUS') NULL,
     current_passengers INT NOT NULL DEFAULT 0,
     status ENUM('WAITING', 'RUNNING', 'COMPLETED', 'DELAYED') NOT NULL DEFAULT 'WAITING',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

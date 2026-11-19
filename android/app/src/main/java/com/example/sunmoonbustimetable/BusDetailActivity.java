@@ -21,6 +21,7 @@ import java.util.Date;
 
 public class BusDetailActivity extends AppCompatActivity {
     private static final String EXTRA_TRIP_ID = "trip_id";
+    private static final String EXTRA_VEHICLE_SEQ = "vehicle_seq";
 
     private final SimpleDateFormat timeFormat = BusRepository.dateFormat("HH:mm");
 
@@ -30,8 +31,10 @@ public class BusDetailActivity extends AppCompatActivity {
     private TextView refreshError;
     private BusRefresh<BusTrip> refresh;
 
-    static Intent createIntent(Context context, String tripId) {
-        return new Intent(context, BusDetailActivity.class).putExtra(EXTRA_TRIP_ID, tripId);
+    static Intent createIntent(Context context, String tripId, int vehicleSeq) {
+        return new Intent(context, BusDetailActivity.class)
+                .putExtra(EXTRA_TRIP_ID, tripId)
+                .putExtra(EXTRA_VEHICLE_SEQ, vehicleSeq);
     }
 
     @Override
@@ -41,7 +44,7 @@ public class BusDetailActivity extends AppCompatActivity {
         setContentView(R.layout.activity_bus_detail);
         applyInsets(findViewById(R.id.bus_detail_root));
         bindViews();
-        setupRefresh(getIntent().getStringExtra(EXTRA_TRIP_ID));
+        setupRefresh(getIntent().getStringExtra(EXTRA_TRIP_ID), getIntent().getIntExtra(EXTRA_VEHICLE_SEQ, 0));
     }
 
     @Override
@@ -79,14 +82,29 @@ public class BusDetailActivity extends AppCompatActivity {
         findViewById(R.id.bus_detail_refresh).setOnClickListener(view -> refresh.refreshNow());
     }
 
-    private void setupRefresh(String tripId) {
+    private void setupRefresh(String tripId, int vehicleSeq) {
         BusRepository repository = new BusRepository(this);
-        refresh = new BusRefresh<>(new DataCallback<BusTrip>() {
+        refresh = new BusRefresh<>(new BusRefresh.Callback<BusTrip>() {
+            @Override
+            public void onLocal(BusTrip trip) {
+                showTrip(trip);
+                refreshError.setVisibility(View.GONE);
+                setText(R.id.bus_detail_source, getText(R.string.bus_live_reports_loading));
+            }
+
+            @Override
+            public void onUnavailable(BusTrip trip) {
+                showTrip(trip);
+                setText(R.id.bus_detail_source, getText(R.string.bus_live_reports_unavailable));
+            }
+
             @Override
             public void onSuccess(BusTrip trip) {
                 showTrip(trip);
                 refreshError.setVisibility(View.GONE);
-                updatedAt.setText(getString(R.string.bus_last_checked, timeFormat.format(new Date())));
+                if (vehicleSeq > 0) {
+                    updatedAt.setText(getString(R.string.bus_last_checked, timeFormat.format(new Date())));
+                }
             }
 
             @Override
@@ -95,13 +113,14 @@ public class BusDetailActivity extends AppCompatActivity {
                 refreshError.setVisibility(View.VISIBLE);
             }
         }, this::showRefreshCountdown);
-        refresh.setQuery(() -> repository.loadTrip(tripId));
+        refresh.setQuery(callback -> repository.loadTrip(tripId, vehicleSeq, callback));
     }
 
     private void showTrip(BusTrip trip) {
         findViewById(R.id.bus_detail_summary).setVisibility(trip == null ? View.GONE : View.VISIBLE);
         stopList.removeAllViews();
         if (trip == null) {
+            setText(R.id.bus_detail_source, getText(R.string.bus_schedule_source));
             showStopStatus(R.string.bus_trip_not_found);
             return;
         }
@@ -114,8 +133,10 @@ public class BusDetailActivity extends AppCompatActivity {
                 getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
         setText(R.id.bus_detail_departure_time,
                 getString(R.string.bus_planned_departure, timeFormat.format(new Date(trip.departureAt))));
-        setText(R.id.bus_detail_vehicle_name, trip.vehicleName.isEmpty()
-                ? getText(R.string.bus_vehicle_unknown) : trip.vehicleName);
+        CharSequence vehicleLabel = trip.vehicleName.isEmpty()
+                ? getText(R.string.bus_vehicle_unknown) : trip.vehicleName;
+        if (trip.vehicleSeq > 0) vehicleLabel = getString(R.string.bus_vehicle_seq, trip.vehicleSeq);
+        setText(R.id.bus_detail_vehicle_name, vehicleLabel);
         Integer seats = trip.remainingSeats();
         setText(R.id.bus_detail_remaining_seats, seats == null ? getText(R.string.bus_seats_unknown)
                 : seats == 0 ? getText(R.string.bus_full) : getString(R.string.bus_remaining_seats, seats));
@@ -127,7 +148,15 @@ public class BusDetailActivity extends AppCompatActivity {
     }
 
     private void showStops(BusTrip trip) {
-        showStopStatus(trip.recentStopIndex < 0 ? R.string.bus_arrival_unknown : 0);
+        setText(R.id.bus_detail_source, trip.reportedAt.isEmpty()
+                ? getText(R.string.bus_schedule_source) : getString(R.string.bus_report_source, trip.reportedAt));
+        if (!trip.reportedStation.isEmpty() && trip.recentStopIndex < 0) {
+            TextView status = findViewById(R.id.bus_detail_stop_status);
+            status.setVisibility(View.VISIBLE);
+            status.setText(getString(R.string.bus_reported_station, trip.reportedStation));
+        } else {
+            showStopStatus(trip.recentStopIndex < 0 ? R.string.bus_arrival_unknown : 0);
+        }
         for (int index = 0; index < trip.stops.size(); index++) {
             stopList.addView(createStopRow(trip, index));
         }

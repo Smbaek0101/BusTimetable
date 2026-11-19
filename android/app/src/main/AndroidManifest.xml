@@ -5,7 +5,7 @@
     <!-- 관리자 프로그램(소켓 서버) 접속 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android 17(API 37)부터 사설망 주소(10.0.2.2, 192.168.x.x 등) 접속에 필요한 런타임 권한.
-         없으면 서버 접속이 응답 없이 시간 초과됨. LoginActivity 에서 요청 -->
+         MainActivity의 사용자 상태 조회와 LoginActivity의 기사 로그인에서 요청 -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <application
