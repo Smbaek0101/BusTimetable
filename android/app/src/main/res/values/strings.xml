@@ -72,7 +72,6 @@
     <!-- 기사 모드 공통 -->
     <string name="driver_back">← 이전</string>
     <string name="driver_cancel">취소</string>
-    <string name="driver_ok">확인</string>
     <string name="driver_dropdown_arrow">▾</string>
     <string name="driver_trip_none">운행 정보 없음</string>
 
@@ -93,21 +92,17 @@
     <string name="driver_seat_status_ok">좌석 여유</string>
     <string name="driver_seat_status_low">좌석 부족</string>
     <string name="driver_seat_status_full">만석</string>
-    <string name="driver_last_arrival_label">최근 도착</string>
-    <string name="driver_share_arrival">도착 지점 공유</string>
+    <string name="driver_current_stop_label">현재 정거장</string>
+    <string name="driver_stop_progress_format">%1$d / %2$d</string>
+    <string name="driver_next_stop_format">다음: %1$s</string>
+    <string name="driver_last_stop">종점입니다</string>
+    <string name="driver_prev_stop">◀ 이전 정거장</string>
+    <string name="driver_next_stop">다음 정거장 ▶</string>
     <string name="driver_write_post">게시글 작성</string>
     <string name="driver_view_user">사용자 화면 보기</string>
     <string name="driver_updated_at_format">최근 갱신 시각 %1$s</string>
     <string name="driver_capacity_exceeded">정원(%1$d명)을 초과할 수 없습니다</string>
     <string name="driver_logged_out">로그아웃되었습니다</string>
-
-    <!-- 도착 지점 공유 다이얼로그 -->
-    <string name="driver_arrival_dialog_title">도착 지점 선택</string>
-    <string name="driver_arrival_custom">직접 입력</string>
-    <string name="driver_arrival_custom_title">도착 지점 직접 입력</string>
-    <string name="driver_arrival_custom_hint">예: 학교 후문</string>
-    <string name="driver_arrival_empty">도착 지점을 입력해 주세요</string>
-    <string name="driver_arrival_shared">도착 지점을 공유했습니다: %1$s</string>
 
     <!-- 분실물 등록 -->
     <string name="lost_mode">기사 모드</string>

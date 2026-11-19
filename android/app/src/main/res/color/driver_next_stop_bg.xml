@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 다음 정거장 버튼 배경색: 마지막 정거장이면 비활성(연회색) -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="#E3E7EE" android:state_enabled="false" />
+    <item android:color="#F5B100" />
+</selector>

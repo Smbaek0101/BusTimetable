@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 기사 운행 관리 화면. 탑승 인원 / 도착 지점 입력, 게시글 작성·사용자 화면 이동. -->
+<!-- 기사 운행 관리 화면. 탑승 인원 입력, 이전/다음 정거장 이동, 게시글 작성·사용자 화면 이동. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/driver_main"
@@ -313,7 +313,7 @@
                 app:strokeWidth="1dp" />
         </LinearLayout>
 
-        <!-- ===== 최근 도착 ===== -->
+        <!-- ===== 현재 정거장 (이전 / 다음 버튼 한 번으로 이동) ===== -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -336,37 +336,89 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:fontFamily="sans-serif"
-                    android:text="@string/driver_last_arrival_label"
+                    android:text="@string/driver_current_stop_label"
                     android:textColor="#596579"
                     android:textSize="16sp" />
 
+                <!-- 진행 위치 (예: 2 / 4) -->
                 <TextView
-                    android:id="@+id/driver_last_arrival"
+                    android:id="@+id/driver_stop_progress"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif"
-                    android:textColor="#202A3A"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textColor="#596579"
+                    android:textSize="14sp" />
             </LinearLayout>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/driver_share_arrival"
-                style="@style/Widget.Material3.Button"
+            <!-- 현재 정거장 이름 (운행 중 한눈에 보이도록 크게) -->
+            <TextView
+                android:id="@+id/driver_current_stop"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="10dp"
                 android:fontFamily="sans-serif"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minHeight="52dp"
-                android:text="@string/driver_share_arrival"
-                android:textAllCaps="false"
-                android:textColor="#202A3A"
-                android:textSize="18sp"
-                android:textStyle="bold"
-                app:backgroundTint="#F5B100"
-                app:cornerRadius="14dp" />
+                android:gravity="center"
+                android:textColor="#123E85"
+                android:textSize="26sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/driver_next_stop"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="sans-serif"
+                android:gravity="center"
+                android:textColor="#596579"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/driver_prev_stop"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="6dp"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="56dp"
+                    android:text="@string/driver_prev_stop"
+                    android:textAllCaps="false"
+                    android:textColor="@color/driver_prev_stop_text"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="#FFFFFF"
+                    app:cornerRadius="14dp"
+                    app:strokeColor="@color/driver_prev_stop_text"
+                    app:strokeWidth="1dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/driver_next_stop_button"
+                    style="@style/Widget.Material3.Button"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="56dp"
+                    android:text="@string/driver_next_stop"
+                    android:textAllCaps="false"
+                    android:textColor="@color/driver_next_stop_text"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/driver_next_stop_bg"
+                    app:cornerRadius="14dp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- ===== 게시글 작성 (→ 분실물 등록 화면) ===== -->

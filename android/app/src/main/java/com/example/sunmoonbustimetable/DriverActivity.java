@@ -4,30 +4,23 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.Editable;
-import android.text.InputFilter;
-import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -38,13 +31,13 @@ public class DriverActivity extends AppCompatActivity {
     // ===== 목업 기준 임시 값: 실제 데이터(시간표/정류장/차량) 연동 시 교체 =====
     private static final int CAPACITY = 40;               // 정원 (32명 탑승 → 잔여 8석)
     private static final int INITIAL_COUNT = 32;
-    private static final String INITIAL_ARRIVAL = "학교 정문";
     private static final String[] TRIPS = {
             "학교 → 역 / 09:00",
             "학교 → 역 / 09:30",
             "역 → 학교 / 10:00",
             "역 → 학교 / 10:30"
     };
+    // 운행 순서대로 정렬된 정거장 목록. 서버 연동 시 선택한 회차의 stops(GET_MY_TRIPS)로 교체
     private static final String[] STOPS = {
             "학교 정문",
             "학생회관",
@@ -56,7 +49,7 @@ public class DriverActivity extends AppCompatActivity {
 
     private static final String STATE_COUNT = "state_count";
     private static final String STATE_TRIP = "state_trip";
-    private static final String STATE_ARRIVAL = "state_arrival";
+    private static final String STATE_STOP_INDEX = "state_stop_index";
     private static final String STATE_UPDATED_AT = "state_updated_at";
 
     private View contentRoot;
@@ -64,12 +57,16 @@ public class DriverActivity extends AppCompatActivity {
     private EditText countInput;
     private TextView remainingSeatsView;
     private TextView seatStatusView;
-    private TextView lastArrivalView;
+    private TextView currentStopView;
+    private TextView nextStopView;
+    private TextView stopProgressView;
+    private View prevStopButton;
+    private View nextStopButton;
     private TextView updatedAtView;
 
     private int passengerCount = INITIAL_COUNT;
     private int selectedTrip = 0;
-    private String lastArrival = INITIAL_ARRIVAL;
+    private int stopIndex = 0;          // STOPS 안에서 현재 정거장 위치 (0 = 출발지)
     private String updatedAt;
 
     @Override
@@ -91,7 +88,7 @@ public class DriverActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             passengerCount = savedInstanceState.getInt(STATE_COUNT, INITIAL_COUNT);
             selectedTrip = savedInstanceState.getInt(STATE_TRIP, 0);
-            lastArrival = savedInstanceState.getString(STATE_ARRIVAL, INITIAL_ARRIVAL);
+            stopIndex = clampStopIndex(savedInstanceState.getInt(STATE_STOP_INDEX, 0));
             updatedAt = savedInstanceState.getString(STATE_UPDATED_AT, now());
         } else {
             updatedAt = now();
@@ -108,7 +105,7 @@ public class DriverActivity extends AppCompatActivity {
         super.onSaveInstanceState(outState);
         outState.putInt(STATE_COUNT, passengerCount);
         outState.putInt(STATE_TRIP, selectedTrip);
-        outState.putString(STATE_ARRIVAL, lastArrival);
+        outState.putInt(STATE_STOP_INDEX, stopIndex);
         outState.putString(STATE_UPDATED_AT, updatedAt);
     }
 
@@ -122,7 +119,11 @@ public class DriverActivity extends AppCompatActivity {
         countInput = findViewById(R.id.driver_count_input);
         remainingSeatsView = findViewById(R.id.driver_remaining_seats);
         seatStatusView = findViewById(R.id.driver_seat_status);
-        lastArrivalView = findViewById(R.id.driver_last_arrival);
+        currentStopView = findViewById(R.id.driver_current_stop);
+        nextStopView = findViewById(R.id.driver_next_stop);
+        stopProgressView = findViewById(R.id.driver_stop_progress);
+        prevStopButton = findViewById(R.id.driver_prev_stop);
+        nextStopButton = findViewById(R.id.driver_next_stop_button);
         updatedAtView = findViewById(R.id.driver_updated_at);
     }
 
@@ -132,7 +133,13 @@ public class DriverActivity extends AppCompatActivity {
         tripSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                selectedTrip = position;
+                // 처음 화면이 그려질 때도 호출되므로, 회차가 실제로 바뀐 경우에만 출발지로 되돌림
+                if (position != selectedTrip) {
+                    selectedTrip = position;
+                    stopIndex = 0;
+                    touch();
+                    render();
+                }
             }
 
             @Override
@@ -186,10 +193,8 @@ public class DriverActivity extends AppCompatActivity {
             Toast.makeText(this, R.string.driver_logged_out, Toast.LENGTH_SHORT).show();
             goToUserScreen();
         });
-        findViewById(R.id.driver_share_arrival).setOnClickListener(v -> {
-            commitInput();
-            showArrivalDialog();
-        });
+        prevStopButton.setOnClickListener(v -> moveStop(-1));
+        nextStopButton.setOnClickListener(v -> moveStop(+1));
         findViewById(R.id.driver_write_post).setOnClickListener(v -> openPostWriter());
         findViewById(R.id.driver_view_user).setOnClickListener(v -> goToUserScreen());
     }
@@ -288,71 +293,39 @@ public class DriverActivity extends AppCompatActivity {
     }
 
     // ------------------------------------------------------------------
-    // 도착 지점 공유
+    // 현재 정거장 (이전 / 다음 버튼)
     // ------------------------------------------------------------------
 
-    private void showArrivalDialog() {
-        String[] items = new String[STOPS.length + 1];
-        System.arraycopy(STOPS, 0, items, 0, STOPS.length);
-        items[STOPS.length] = getString(R.string.driver_arrival_custom);
+    /** 버튼 한 번에 한 정거장씩 이동. 첫/마지막 정거장에서는 버튼이 비활성화되어 범위를 벗어나지 않음 */
+    private void moveStop(int delta) {
+        commitInput();
+        releaseFocus();
+        hideKeyboard();
 
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.driver_arrival_dialog_title)
-                .setItems(items, (dialog, which) -> {
-                    if (which < STOPS.length) {
-                        applyArrival(STOPS[which]);
-                    } else {
-                        showCustomArrivalDialog();
-                    }
-                })
-                .setNegativeButton(R.string.driver_cancel, null)
-                .show();
-    }
+        int next = clampStopIndex(stopIndex + delta);
+        if (next == stopIndex) return;
 
-    private void showCustomArrivalDialog() {
-        final EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_TEXT);
-        input.setSingleLine(true);
-        input.setHint(R.string.driver_arrival_custom_hint);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(20)});
-
-        FrameLayout container = new FrameLayout(this);
-        container.setPadding(dp(24), dp(8), dp(24), 0);
-        container.addView(input, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        final AlertDialog dialog = new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.driver_arrival_custom_title)
-                .setView(container)
-                .setPositiveButton(R.string.driver_ok, null)   // 아래에서 검증 후 닫도록 덮어씀
-                .setNegativeButton(R.string.driver_cancel, null)
-                .create();
-
-        dialog.setOnShowListener(d ->
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                    String value = input.getText().toString().trim();
-                    if (value.isEmpty()) {
-                        input.setError(getString(R.string.driver_arrival_empty));
-                        return;
-                    }
-                    applyArrival(value);
-                    dialog.dismiss();
-                }));
-
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
-        }
-        dialog.show();
-        input.requestFocus();
-    }
-
-    private void applyArrival(String stop) {
-        lastArrival = stop;
+        stopIndex = next;
         touch();
         render();
-        // TODO: 서버/DB에 도착 지점 전송 (현재는 화면에만 반영)
-        Toast.makeText(this, getString(R.string.driver_arrival_shared, stop),
-                Toast.LENGTH_SHORT).show();
+        // TODO: 서버 연동 시 REPORT_STATUS 로 현재 정거장(STOPS[stopIndex]) 전송
+    }
+
+    private int clampStopIndex(int index) {
+        return Math.max(0, Math.min(index, STOPS.length - 1));
+    }
+
+    private void showStopInfo() {
+        currentStopView.setText(STOPS[stopIndex]);
+        stopProgressView.setText(getString(R.string.driver_stop_progress_format, stopIndex + 1, STOPS.length));
+
+        boolean isLast = stopIndex == STOPS.length - 1;
+        nextStopView.setText(isLast
+                ? getString(R.string.driver_last_stop)
+                : getString(R.string.driver_next_stop_format, STOPS[stopIndex + 1]));
+
+        prevStopButton.setEnabled(stopIndex > 0);
+        nextStopButton.setEnabled(!isLast);
     }
 
     // ------------------------------------------------------------------
@@ -387,7 +360,7 @@ public class DriverActivity extends AppCompatActivity {
             countInput.setSelection(text.length());
         }
         showSeatInfo(passengerCount);
-        lastArrivalView.setText(lastArrival);
+        showStopInfo();
         updatedAtView.setText(getString(R.string.driver_updated_at_format, updatedAt));
     }
 
@@ -410,9 +383,5 @@ public class DriverActivity extends AppCompatActivity {
         if (imm != null) {
             imm.hideSoftInputFromWindow(countInput.getWindowToken(), 0);
         }
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 }
