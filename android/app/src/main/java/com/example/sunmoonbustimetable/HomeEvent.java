@@ -60,11 +60,21 @@ final class HomeEvent {
         bindViews();
         setupFilters();
         setupRefresh();
+        updateDriverButton();
         showRoute(BusRoute.fromKey(preferences.getString(SELECTED_ROUTE, null)));
     }
 
     void resume() {
         refresh.start();
+        updateDriverButton();
+    }
+
+    /** 기사가 로그인해 있으면 "기사 화면"(바로 이동), 아니면 "기사 로그인" */
+    void updateDriverButton() {
+        TextView button = screen.findViewById(R.id.bus_home_driver_login);
+        if (button == null) return;
+        button.setText(ShuttleClient.getInstance().getSession() != null
+                ? R.string.driver_screen_link : R.string.driver_login_link);
     }
 
     void pause() {

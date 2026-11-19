@@ -593,7 +593,7 @@ public class DriverActivity extends AppCompatActivity {
     // 화면 전환
     // ------------------------------------------------------------------
 
-    /** 게시글 작성 -> 분실물 등록 화면 */
+    /** 분실물 등록 버튼 -> 분실물 등록 화면 */
     private void openPostWriter() {
         commitInput();
         String[] labels = new String[trips.size()];

@@ -109,6 +109,7 @@ public class TabEvent {
 
             case SUGGESTION:
                 screen = createScreen(R.layout.suggestion);
+                new SuggestionEvent().setup(screen);   // [건의 보내기] → 서버에 건의 등록
                 break;
 
             default:
@@ -137,6 +138,11 @@ public class TabEvent {
         if (homeEvent == null) return;
         homeEvent.close();
         homeEvent = null;
+    }
+
+    /** 기사 로그인 상태가 바뀌었을 때(강제 로그아웃 등) 홈 화면 버튼 문구 갱신 */
+    public void refreshDriverButton() {
+        if (homeEvent != null) homeEvent.updateDriverButton();
     }
 
     public void resume() {

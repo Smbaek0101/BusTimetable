@@ -170,6 +170,29 @@ public class ShuttleAdminService {
         return tripDao.selectStops(dispatchId);
     }
 
+    // ------------------------------------------------------------------
+    // 앱 공지·게시판 (소켓 서버 GET_NOTICES / GET_POSTS / GET_POST / CREATE_POST)
+    // ------------------------------------------------------------------
+
+    private final BoardDAO boardDao = new BoardDAO();
+
+    public List<BoardDAO.NoticeRow> getSentNotices(int limit) throws SQLException {
+        return boardDao.selectSentNotices(limit);
+    }
+
+    public List<BoardDAO.PostRow> getPosts(String category, Integer beforeId, int limit) throws SQLException {
+        return boardDao.selectPosts(category, beforeId, limit);
+    }
+
+    public BoardDAO.PostRow getPost(int postId) throws SQLException {
+        return boardDao.selectPost(postId);
+    }
+
+    public BoardDAO.PostRow createPost(String category, String title, String content, String authorName, String authorRole)
+            throws SQLException {
+        return boardDao.insertPost(category, title, content, authorName, authorRole);
+    }
+
     /** 경유지까지 포함한 실제 운행 순서 정거장 (기사 앱의 이전/다음 정거장용) */
     public List<ShuttleDTO.TripStop> getTripPathStops(int dispatchId) throws SQLException {
         return tripDao.selectPathStops(dispatchId);

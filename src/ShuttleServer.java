@@ -8,6 +8,10 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.text.SimpleDateFormat;
+import java.time.LocalDateTime;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -35,15 +39,35 @@ public class ShuttleServer {
         void onStateChanged(boolean running, int clientCount);
     }
 
+    /** 로그인 중인 기사의 운행 시간을 확인하는 주기(초) */
+    static final int SHIFT_CHECK_SECONDS = 30;
+
+    private final ShuttleAdminService service;
     private final RequestRouter router;
     private final Set<ClientHandler> clients = ConcurrentHashMap.newKeySet();
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
 
     private volatile ServerSocket serverSocket;
     private Thread acceptThread;
+    private ScheduledExecutorService shiftChecker;
+
+    /** 기사 로그인 시간 제한 (각 운행 앞뒤 30분). 테스트·시연 중에는 관리자 화면에서 끌 수 있음 */
+    private volatile boolean shiftLimitEnabled = true;
 
     public ShuttleServer(ShuttleAdminService service) {
+        this.service = service;
         this.router = new RequestRouter(this, service);
+    }
+
+    public boolean isShiftLimitEnabled() {
+        return shiftLimitEnabled;
+    }
+
+    public void setShiftLimitEnabled(boolean enabled) {
+        if (shiftLimitEnabled == enabled) return;
+        shiftLimitEnabled = enabled;
+        log("기사 로그인 시간 제한 " + (enabled ? "켬 (각 운행 앞뒤 " + ShiftPolicy.MARGIN_MINUTES + "분)" : "끔"));
+        if (enabled && isRunning()) checkDriverShifts();
     }
 
     public void addListener(Listener listener) {
@@ -63,6 +87,14 @@ public class ShuttleServer {
         acceptThread.setDaemon(true);
         acceptThread.start();
 
+        shiftChecker = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "shuttle-shift-checker");
+            t.setDaemon(true);
+            return t;
+        });
+        shiftChecker.scheduleWithFixedDelay(this::checkDriverShifts,
+                SHIFT_CHECK_SECONDS, SHIFT_CHECK_SECONDS, TimeUnit.SECONDS);
+
         log("서버 시작: 포트 " + PORT + " / 접속 주소 " + String.join(", ", localIPv4Addresses()));
         fireState();
     }
@@ -70,6 +102,7 @@ public class ShuttleServer {
     /** 서버 중지: 접속 중인 앱에 SERVER_SHUTDOWN 을 보내고 모든 연결을 닫는다 */
     public synchronized void stop() {
         if (!isRunning()) return;
+        if (shiftChecker != null) shiftChecker.shutdownNow();
         JsonObject data = new JsonObject();
         data.addProperty("message", "서버가 중지되었습니다.");
         for (ClientHandler c : clients) {
@@ -135,6 +168,28 @@ public class ShuttleServer {
                 c.sendEvent("FORCE_LOGOUT", data);
                 log(c.describe() + " 강제 로그아웃 (다른 기기에서 로그인)");
                 c.becomeGuest();
+            }
+        }
+    }
+
+    /** 로그인 중인 기사 중 운행 시간(각 운행 앞뒤 30분)이 지난 기사를 GUEST 로 되돌리고 FORCE_LOGOUT 전송 */
+    void checkDriverShifts() {
+        if (!shiftLimitEnabled) return;
+        LocalDateTime now = LocalDateTime.now();
+        for (ClientHandler c : clients) {
+            String driverId = c.getDriverId();
+            if (c.getRole() != ClientHandler.Role.DRIVER || driverId == null) continue;
+            try {
+                ShiftPolicy.Result shift = ShiftPolicy.check(service, driverId, now);
+                if (shift.allowed) continue;
+                JsonObject data = new JsonObject();
+                data.addProperty("reason", "배정된 운행 시간(운행 앞뒤 " + ShiftPolicy.MARGIN_MINUTES + "분)이 아니어서 자동으로 로그아웃되었습니다."
+                        + (shift.nextFrom != null ? " (다음 로그인 가능: " + shift.nextFrom + ")" : ""));
+                c.sendEvent("FORCE_LOGOUT", data);
+                log(c.describe() + " 자동 로그아웃 (배정된 운행 시간 아님)");
+                c.becomeGuest();
+            } catch (Exception e) {
+                log("운행 시간 확인 오류 (" + driverId + "): " + e.getMessage());
             }
         }
     }

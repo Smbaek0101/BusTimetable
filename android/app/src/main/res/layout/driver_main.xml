@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 기사 운행 관리 화면. 탑승 인원 입력, 이전/다음 정거장 이동, 게시글 작성·사용자 화면 이동. -->
+<!-- 기사 운행 관리 화면. 탑승 인원 입력, 이전/다음 정거장 이동, 분실물 등록·사용자 화면 이동. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/driver_main"
@@ -423,7 +423,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- ===== 게시글 작성 (→ 분실물 등록 화면) ===== -->
+        <!-- ===== 분실물 등록 (→ 분실물 등록 화면) ===== -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/driver_write_post"
             style="@style/Widget.Material3.Button.OutlinedButton"

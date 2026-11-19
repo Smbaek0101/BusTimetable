@@ -43,4 +43,14 @@ public class Post {
     public long getCreatedAt(){
         return createdAt;
     }
+
+    /** 서버 게시글 번호 (id 가 "post-12" 이면 12). 공지 등 게시판 글이 아니면 -1 */
+    public int getServerPostId() {
+        if (id == null || !id.startsWith("post-")) return -1;
+        try {
+            return Integer.parseInt(id.substring(5));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
 }

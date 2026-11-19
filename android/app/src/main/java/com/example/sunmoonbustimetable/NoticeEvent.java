@@ -10,7 +10,6 @@ import android.view.LayoutInflater;
 import android.widget.LinearLayout;
 import java.text.SimpleDateFormat;
 import java.util.Date;
-import java.util.Locale;
 
 public class NoticeEvent {
     private PostCategory currentCategory = PostCategory.NOTICE;
@@ -21,7 +20,8 @@ public class NoticeEvent {
     private PostRepository repository;
     private LinearLayout postListContainer;
     private int requestVersion = 0;
-    private final SimpleDateFormat dateFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA);
+    // 기기 시간대와 상관없이 한국 시간으로 표시 (서버 시각이 한국 시간)
+    private final SimpleDateFormat dateFormat = BusRepository.dateFormat("yyyy-MM-dd HH:mm");
 
 
     public void setupNotice(View screen){
@@ -108,6 +108,9 @@ public class NoticeEvent {
                         if (!canDisplayResult(requestId)) return;
 
                         Log.e("NoticeEvent", "게시글 조회 실패", error);
+                        // 서버 미실행·권한 거부 등: 목록 자리에 원인 안내
+                        showMessage(postListContainer.getContext().getString(
+                                R.string.notice_load_failed, String.valueOf(error.getMessage())));
                     }
                 }
         );
@@ -147,6 +150,8 @@ public class NoticeEvent {
         intent.putExtra("author", post.getAuthor());
         intent.putExtra("body", post.getBody());
         intent.putExtra("createdAt", post.getCreatedAt());
+        // 분실물 목록에는 본문이 없으므로 상세 화면에서 게시글 번호로 서버에 본문 요청
+        intent.putExtra(PostDetailActivity.EXTRA_POST_ID, post.getServerPostId());
 
         context.startActivity(intent);
     }
@@ -154,10 +159,27 @@ public class NoticeEvent {
     private void displayPosts(List<Post> posts) {
         postListContainer.removeAllViews();
 
+        if (posts.isEmpty()) {
+            showMessage(postListContainer.getContext().getString(R.string.notice_empty));
+            return;
+        }
         for (Post post : posts) {
             View card = createPostItem(post);
             postListContainer.addView(card);
         }
+    }
+
+    /** 목록 자리에 안내 문구 1줄 (빈 목록, 불러오기 실패) */
+    private void showMessage(String message) {
+        postListContainer.removeAllViews();
+        TextView text = new TextView(postListContainer.getContext());
+        text.setText(message);
+        text.setTextColor(0xFF596579);
+        text.setTextSize(14);
+        int pad = Math.round(24 * postListContainer.getResources().getDisplayMetrics().density);
+        text.setPadding(pad / 2, pad, pad / 2, pad);
+        text.setGravity(android.view.Gravity.CENTER);
+        postListContainer.addView(text);
     }
 
     public void close() {

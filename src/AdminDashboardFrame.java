@@ -738,6 +738,15 @@ public class AdminDashboardFrame extends JFrame {
         controlRow.add(Box.createHorizontalStrut(16));
         controlRow.add(lblClients);
 
+        // 기사는 자기 운행 앞뒤 30분에만 로그인 가능. 운행 시간이 아닐 때 테스트·시연하려면 체크 해제
+        JCheckBox chkShiftLimit = new JCheckBox("기사 로그인 시간 제한 (운행 앞뒤 " + ShiftPolicy.MARGIN_MINUTES + "분)",
+                shuttleServer.isShiftLimitEnabled());
+        chkShiftLimit.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+        chkShiftLimit.setToolTipText("해제하면 운행 시간과 상관없이 기사가 로그인할 수 있습니다 (테스트·시연용).");
+        chkShiftLimit.addActionListener(e -> shuttleServer.setShiftLimitEnabled(chkShiftLimit.isSelected()));
+        controlRow.add(Box.createHorizontalStrut(16));
+        controlRow.add(chkShiftLimit);
+
         JLabel lblAddress = new JLabel("<html>포트 <b>" + ShuttleServer.PORT + "</b> · 이 PC 주소: <b>"
                 + String.join(" / ", ShuttleServer.localIPv4Addresses()) + "</b><br>"
                 + "<font color='#596579'>같은 PC 의 에뮬레이터는 10.0.2.2, 다른 PC 는 위 주소를 앱 ServerConfig.HOST 에 넣습니다.</font></html>");

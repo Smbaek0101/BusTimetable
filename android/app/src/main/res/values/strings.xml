@@ -57,15 +57,26 @@
 
     <!-- 공지&분실물 -->
     <string name="notice_title">공지사항·분실물</string>
+    <string name="notice_empty">등록된 글이 없습니다.</string>
+    <string name="notice_load_failed">글을 불러오지 못했습니다.
+%1$s</string>
+    <string name="post_detail_loading">내용을 불러오는 중…</string>
+    <string name="post_detail_failed">내용을 불러오지 못했습니다: %1$s</string>
 
     <!-- 기사 로그인-->
     <string name="driver_login_link">기사 로그인</string>
+    <string name="driver_screen_link">기사 화면</string>
 
     <!-- 건의 사항-->
     <string name="suggestion_title">건의사항</string>
     <string name="suggestion_content_label">건의사항 남기기</string>
     <string name="suggestion_content_hint">불편한 점이나 바라는 점을 적어 주세요</string>
     <string name="suggestion_submit">건의 보내기</string>
+    <string name="suggestion_sending">보내는 중…</string>
+    <string name="suggestion_sent">건의가 접수되었습니다. 감사합니다.</string>
+    <string name="suggestion_failed">건의를 보내지 못했습니다: %1$s</string>
+    <string name="suggestion_empty">건의 내용을 입력해 주세요</string>
+    <string name="suggestion_too_long">%1$d자 이내로 입력해 주세요</string>
     <string name="notice_category_lost_found">분실물</string>
 
     <!-- 기사 로그인 입력 화면 -->
@@ -88,7 +99,7 @@
     <string name="driver_mode_vehicle">기사 모드 · 예시 차량 A</string>
     <string name="driver_mode_format">기사 모드 · %1$s · %2$s</string>
     <string name="driver_mode_no_bus_format">기사 모드 · %1$s · 전담 차량 없음</string>
-    <string name="driver_force_logout">다른 기기에서 로그인했습니다</string>
+    <string name="driver_force_logout">기사 로그인이 해제되었습니다</string>
     <string name="driver_server_shutdown">서버가 중지되었습니다. 다시 연결을 시도합니다.</string>
     <string name="driver_title">기사 운행 관리</string>
     <string name="driver_status_running">운행 중</string>
@@ -111,7 +122,7 @@
     <string name="driver_last_stop">종점입니다</string>
     <string name="driver_prev_stop">◀ 이전 정거장</string>
     <string name="driver_next_stop">다음 정거장 ▶</string>
-    <string name="driver_write_post">게시글 작성</string>
+    <string name="driver_write_post">분실물 등록</string>
     <string name="driver_view_user">사용자 화면 보기</string>
     <string name="driver_updated_at_format">서버 저장 시각 %1$s</string>
     <string name="driver_saving">저장 중…</string>
@@ -140,6 +151,9 @@
     <string name="lost_title_required">제목을 입력해 주세요</string>
     <string name="lost_place_required">발견 장소를 입력해 주세요</string>
     <string name="lost_submitted">분실물이 등록되었습니다</string>
+    <string name="lost_submit_failed">분실물을 등록하지 못했습니다: %1$s</string>
+    <string name="lost_body_place">습득 장소: %1$s</string>
+    <string name="lost_body_trip">운행: %1$s</string>
 
     <!-- 기사 로그인 검증 -->
     <string name="login_id_required">아이디를 입력해 주세요</string>

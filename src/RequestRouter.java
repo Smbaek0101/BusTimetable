@@ -21,8 +21,10 @@ public class RequestRouter {
     /** 명세서에는 있지만 아직 구현하지 않은 명령 (2~4단계) */
     private static final Set<String> PLANNED_COMMANDS = Set.of(
             "GET_ROUTES", "GET_SCHEDULE", "GET_SERVICE_DAY",
-            "GET_NOTICES", "GET_POSTS", "GET_POST", "CREATE_POST",
             "GET_BUS_STATUS");
+
+    private static final Set<String> POST_CATEGORIES = Set.of("INQUIRY", "LOST_ITEM", "ETC");
+    private static final int MAX_TITLE = 200, MAX_CONTENT = 2000, MAX_AUTHOR = 50;
 
     private static final Set<String> REPORT_STATUSES = Set.of("WAITING", "RUNNING", "COMPLETED", "DELAYED");
 
@@ -54,6 +56,14 @@ public class RequestRouter {
                     return getMyTrips(client, data);
                 case "REPORT_STATUS":
                     return reportStatus(client, data);
+                case "GET_NOTICES":
+                    return getNotices(data);
+                case "GET_POSTS":
+                    return getPosts(data);
+                case "GET_POST":
+                    return getPost(data);
+                case "CREATE_POST":
+                    return createPost(client, data);
                 default:
                     if (PLANNED_COMMANDS.contains(cmd)) {
                         throw new ApiException(ApiException.UNKNOWN_COMMAND, "아직 지원하지 않는 명령입니다 (구현 예정): " + cmd);
@@ -120,6 +130,14 @@ public class RequestRouter {
             throw new ApiException(ApiException.AUTH_FAILED, "비밀번호가 올바르지 않습니다.", "password", false);
         }
 
+        // 운행 시간(각 운행 앞뒤 30분) 밖이면 로그인 거부 (관리자 화면에서 제한을 끌 수 있음)
+        String loginUntil = null;
+        if (server.isShiftLimitEnabled()) {
+            ShiftPolicy.Result shift = ShiftPolicy.check(service, info.driverId, java.time.LocalDateTime.now());
+            if (!shift.allowed) throw new ApiException(ApiException.FORBIDDEN, shift.message);
+            loginUntil = shift.until;
+        }
+
         // 같은 기사가 다른 기기에서 이미 로그인해 있으면 그 연결은 GUEST 로 되돌리고 FORCE_LOGOUT 전송
         server.claimDriverSession(client, info.driverId);
         client.becomeDriver(info.driverId, info.name);
@@ -129,6 +147,9 @@ public class RequestRouter {
         res.addProperty("role", ClientHandler.Role.DRIVER.name());
         res.addProperty("driverId", info.driverId);
         res.addProperty("name", info.name);
+        // 이번 운행 구간이 끝나는 시각 (이후 다음 운행 구간이 이어지지 않으면 자동 로그아웃). 제한이 꺼져 있으면 null
+        if (loginUntil != null) res.addProperty("loginUntil", loginUntil);
+        else res.add("loginUntil", JsonNull.INSTANCE);
         if (info.busId > 0) {
             res.addProperty("busId", info.busId);
             res.addProperty("plateNumber", info.plateNumber);
@@ -290,6 +311,112 @@ public class RequestRouter {
         server.log(client.describe() + " 운행 보고: " + lineOf(mine.routeName) + " " + mine.turnNumber + "회 "
                 + passengers + "명" + (station != null ? " @ " + station : ""));
         return reportJson(saved);
+    }
+
+    // ------------------------------------------------------------------
+    // GET_NOTICES / GET_POSTS / GET_POST / CREATE_POST (공지·게시판, 명세서 7장)
+    // ------------------------------------------------------------------
+
+    /** limit 값 (기본 50, 1~100) */
+    private static int readLimit(JsonObject data) {
+        if (ClientHandler.getString(data, "limit") == null) return 50;
+        return Math.max(1, Math.min(100, ClientHandler.getInt(data, "limit")));
+    }
+
+    private JsonObject getNotices(JsonObject data) throws SQLException {
+        JsonArray arr = new JsonArray();
+        for (BoardDAO.NoticeRow n : service.getSentNotices(readLimit(data))) {
+            JsonObject o = new JsonObject();
+            o.addProperty("noticeId", n.noticeId);
+            o.addProperty("title", n.title);
+            o.addProperty("content", n.content);
+            o.addProperty("createdAt", n.createdAt);
+            arr.add(o);
+        }
+        JsonObject res = new JsonObject();
+        res.add("notices", arr);
+        return res;
+    }
+
+    private JsonObject getPosts(JsonObject data) throws ApiException, SQLException {
+        String category = ClientHandler.getString(data, "category");
+        if (category != null && !POST_CATEGORIES.contains(category)) {
+            throw ApiException.validation("category", "분류는 INQUIRY, LOST_ITEM, ETC 중 하나여야 합니다.");
+        }
+        Integer beforeId = ClientHandler.getString(data, "beforeId") == null ? null : ClientHandler.getInt(data, "beforeId");
+        int limit = readLimit(data);
+
+        List<BoardDAO.PostRow> rows = service.getPosts(category, beforeId, limit + 1);   // 1개 더 읽어 다음 페이지 여부 확인
+        JsonArray arr = new JsonArray();
+        for (int i = 0; i < Math.min(limit, rows.size()); i++) arr.add(postJson(rows.get(i)));
+        JsonObject res = new JsonObject();
+        res.add("posts", arr);
+        res.addProperty("hasMore", rows.size() > limit);
+        return res;
+    }
+
+    private JsonObject getPost(JsonObject data) throws ApiException, SQLException {
+        if (ClientHandler.getString(data, "postId") == null) throw ApiException.validation("postId", "postId 가 필요합니다.");
+        BoardDAO.PostRow p = service.getPost(ClientHandler.getInt(data, "postId"));
+        if (p == null) throw new ApiException(ApiException.NOT_FOUND, "삭제되었거나 없는 게시글입니다.");
+        return postJson(p);
+    }
+
+    /**
+     * 게시글 등록. 학생(GUEST): 건의(INQUIRY)·기타(ETC)만, 작성자 이름은 요청값(없으면 익명).
+     * 기사(DRIVER): 분실물(LOST_ITEM)도 가능, 작성자는 로그인한 기사 이름으로 고정.
+     */
+    private JsonObject createPost(ClientHandler client, JsonObject data) throws ApiException, SQLException {
+        boolean driver = client.getRole() == ClientHandler.Role.DRIVER;
+        String category = ClientHandler.getString(data, "category");
+        if (category == null || !POST_CATEGORIES.contains(category)) {
+            throw ApiException.validation("category", "분류는 INQUIRY, LOST_ITEM, ETC 중 하나여야 합니다.");
+        }
+        if ("LOST_ITEM".equals(category) && !driver) {
+            throw new ApiException(ApiException.FORBIDDEN, "분실물 습득 글은 기사만 등록할 수 있습니다.");
+        }
+
+        String title = trimOrNull(ClientHandler.getString(data, "title"));
+        String content = trimOrNull(ClientHandler.getString(data, "content"));
+        if (title == null) throw ApiException.validation("title", "제목을 입력해 주세요.");
+        if (title.length() > MAX_TITLE) throw ApiException.validation("title", "제목은 " + MAX_TITLE + "자 이내로 입력해 주세요.");
+        if (content == null) throw ApiException.validation("content", "내용을 입력해 주세요.");
+        if (content.length() > MAX_CONTENT) throw ApiException.validation("content", "내용은 " + MAX_CONTENT + "자 이내로 입력해 주세요.");
+
+        String author;
+        if (driver) {
+            author = client.getDriverName();
+        } else {
+            author = trimOrNull(ClientHandler.getString(data, "authorName"));
+            if (author == null) author = "익명";
+            if (author.length() > MAX_AUTHOR) throw ApiException.validation("authorName", "작성자 이름은 " + MAX_AUTHOR + "자 이내로 입력해 주세요.");
+        }
+
+        BoardDAO.PostRow saved = service.createPost(category, title, content, author, driver ? "DRIVER" : "STUDENT");
+        server.log(client.describe() + " 게시글 등록: [" + category + "] " + title);
+
+        JsonObject res = new JsonObject();
+        res.addProperty("postId", saved.postId);
+        res.addProperty("createdAt", saved.createdAt);
+        return res;
+    }
+
+    private static JsonObject postJson(BoardDAO.PostRow p) {
+        JsonObject o = new JsonObject();
+        o.addProperty("postId", p.postId);
+        o.addProperty("category", p.category);
+        o.addProperty("title", p.title);
+        if (p.content != null) o.addProperty("content", p.content);
+        o.addProperty("authorName", p.authorName);
+        o.addProperty("authorRole", p.authorRole);
+        o.addProperty("createdAt", p.createdAt);
+        return o;
+    }
+
+    private static String trimOrNull(String s) {
+        if (s == null) return null;
+        s = s.trim();
+        return s.isEmpty() ? null : s;
     }
 
     private static JsonObject reportJson(ShuttleDTO.OperationReport r) {

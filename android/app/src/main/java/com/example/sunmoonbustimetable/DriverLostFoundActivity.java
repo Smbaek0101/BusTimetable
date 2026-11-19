@@ -14,7 +14,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 /**
- * 분실물 등록 화면 (기사 운행 관리 → "게시글 작성" 버튼으로 진입).
+ * 분실물 등록 화면 (기사 운행 관리 → "분실물 등록" 버튼으로 진입).
  * 이전 / 취소 → 기사 운행 관리 화면으로 복귀, 등록 → 입력 검증 후 복귀.
  */
 public class DriverLostFoundActivity extends AppCompatActivity {
@@ -82,10 +82,34 @@ public class DriverLostFoundActivity extends AppCompatActivity {
             return;
         }
 
-        /** 서버/DB 연동 — trip, title, place, content 를 공지·분실물 목록에 저장 */
+        // 서버에 분실물(LOST_ITEM) 게시글로 등록. DB 에 장소·운행 칸이 따로 없으므로 본문 앞에 붙임 (명세서 7장)
+        StringBuilder body = new StringBuilder();
+        body.append(getString(R.string.lost_body_place, place)).append('\n');
+        if (trip != null && !trip.equals(getString(R.string.driver_trip_none))) {
+            body.append(getString(R.string.lost_body_trip, trip)).append('\n');
+        }
+        if (!content.isEmpty()) body.append('\n').append(content);
+
         hideKeyboard();
-        Toast.makeText(this, R.string.lost_submitted, Toast.LENGTH_SHORT).show();
-        finish();
+        View submitButton = findViewById(R.id.lost_submit);
+        submitButton.setEnabled(false);
+        PostRepository.createPost(PostRepository.SERVER_LOST_ITEM, title, body.toString().trim(), new DataCallback<Integer>() {
+            @Override
+            public void onSuccess(Integer postId) {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(DriverLostFoundActivity.this, R.string.lost_submitted, Toast.LENGTH_SHORT).show();
+                finish();
+            }
+
+            @Override
+            public void onError(Exception error) {
+                if (isFinishing() || isDestroyed()) return;
+                submitButton.setEnabled(true);
+                Toast.makeText(DriverLostFoundActivity.this,
+                        getString(R.string.lost_submit_failed, String.valueOf(error.getMessage())),
+                        Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private void hideKeyboard() {
