@@ -139,6 +139,9 @@ public class ShuttleDTO {
         public int vehicleSeq;
         public String routeName;
         public int turnNumber;
+        public String driverId;       // 보고한 기사 (관리자 실시간 현황용, 학생에게는 보내지 않음)
+        public String driverName;
+        public String plateNumber;
     }
 
     // 5-4. 배정 슬롯(회차 × 호차)의 기본 담당과 특정 날짜 임시 배정

@@ -44,18 +44,20 @@ public class AdminDashboardFrame extends JFrame {
         add(topHeader, BorderLayout.NORTH);
 
         JPanel sidebar = new JPanel();
-        sidebar.setLayout(new GridLayout(6, 1, 0, 8));
+        sidebar.setLayout(new GridLayout(7, 1, 0, 8));
         sidebar.setPreferredSize(new Dimension(210, 0));
         sidebar.setBackground(new Color(47, 54, 64));
         sidebar.setBorder(BorderFactory.createEmptyBorder(15, 10, 15, 10));
 
         JButton btnDbSchedule = createSidebarButton("■ 시간표 관리");
+        JButton btnLive = createSidebarButton("■ 실시간 운행 현황");
         JButton btnBusAndDriver = createSidebarButton("■ 버스 / 기사 통합 관리");
         JButton btnBoard = createSidebarButton("■ 게시글 관리");
         JButton btnNotice = createSidebarButton("■ 학생 공지 (타이머)");
         JButton btnServer = createSidebarButton("■ 앱 연동 서버");
 
         sidebar.add(btnDbSchedule);
+        sidebar.add(btnLive);
         sidebar.add(btnBusAndDriver);
         sidebar.add(btnBoard);
         sidebar.add(btnNotice);
@@ -70,6 +72,7 @@ public class AdminDashboardFrame extends JFrame {
         mainContentPanel.add(createBoardPanel(), "BOARD");
         mainContentPanel.add(createNoticeTimerPanel(), "NOTICE");
         mainContentPanel.add(createServerPanel(), "SERVER");
+        mainContentPanel.add(createLivePanel(), "LIVE");
 
         add(mainContentPanel, BorderLayout.CENTER);
 
@@ -107,6 +110,10 @@ public class AdminDashboardFrame extends JFrame {
         btnBoard.addActionListener(e -> {
             refreshBoardTable();
             cardLayout.show(mainContentPanel, "BOARD");
+        });
+        btnLive.addActionListener(e -> {
+            refreshLiveTable();
+            cardLayout.show(mainContentPanel, "LIVE");
         });
         btnNotice.addActionListener(e -> {
             refreshNoticeTable();
@@ -491,6 +498,9 @@ public class AdminDashboardFrame extends JFrame {
         JPanel btnGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         JButton btnAddDriverBus = new JButton("+ 기사 & 버스 추가");
         JButton btnDelDriverBus = new JButton("선택 동시 삭제");
+        JButton btnEditDriverBus = new JButton("선택 정보 수정");
+        btnEditDriverBus.setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        btnEditDriverBus.setFocusPainted(false);
 
         btnAddDriverBus.setFont(new Font("맑은 고딕", Font.BOLD, 13));
         btnAddDriverBus.setBackground(new Color(46, 204, 113));
@@ -503,6 +513,7 @@ public class AdminDashboardFrame extends JFrame {
         btnDelDriverBus.setFocusPainted(false);
 
         btnGroup.add(btnAddDriverBus);
+        btnGroup.add(btnEditDriverBus);
         btnGroup.add(btnDelDriverBus);
 
         topBar.add(title, BorderLayout.WEST);
@@ -537,6 +548,32 @@ public class AdminDashboardFrame extends JFrame {
                     this, adminService, this::refreshDriverBusTable
             );
             dialog.setVisible(true);
+        });
+
+        // 연락처·비밀번호 재설정·차량번호·정원 수정 (행을 더블클릭해도 열림)
+        Runnable openEdit = () -> {
+            int row = driverBusTable.getSelectedRow();
+            if (row == -1) {
+                JOptionPane.showMessageDialog(this, "수정할 기사/차량 행을 먼저 선택하세요.");
+                return;
+            }
+            String driverId = driverBusTableModel.getValueAt(row, 0).toString();
+            new DriverBusEditDialog(this, adminService, shuttleServer, driverId,
+                    driverBusTableModel.getValueAt(row, 1).toString(),
+                    driverBusTableModel.getValueAt(row, 2).toString(),
+                    driverBusTableModel.getValueAt(row, 4).toString(),
+                    driverBusTableModel.getValueAt(row, 5).toString().replaceAll("[^0-9]", ""),
+                    () -> {
+                        refreshDriverBusTable();
+                        onScheduleChanged();   // 시간표 표의 "담당 기사 (전담차량)" 표시도 바뀜
+                    }).setVisible(true);
+        };
+        btnEditDriverBus.addActionListener(e -> openEdit.run());
+        driverBusTable.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2 && driverBusTable.getSelectedRow() >= 0) openEdit.run();
+            }
         });
 
         btnDelDriverBus.addActionListener(e -> {
@@ -919,6 +956,125 @@ public class AdminDashboardFrame extends JFrame {
         btnClearLog.addActionListener(e -> logArea.setText(""));
 
         return panel;
+    }
+
+    // ------------------------------------------------------------------
+    // 실시간 운행 현황: 오늘 기사 앱 보고 (현재 정거장, 탑승 인원, 상태, 앱 접속 여부)
+    // ------------------------------------------------------------------
+
+    private DefaultTableModel liveTableModel;
+    private JLabel lblLiveSummary;
+
+    private JPanel createLivePanel() {
+        JPanel panel = createBasePanel("■ 실시간 운행 현황 (오늘 기사 앱 보고)");
+
+        String[] cols = {"노선", "회차", "호차", "기사", "차량번호", "현재 정거장", "탑승 / 정원", "상태", "마지막 보고", "기사 앱"};
+        liveTableModel = new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        JTable table = new JTable(liveTableModel);
+        table.setRowHeight(32);
+        table.getTableHeader().setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        table.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+        int[] widths = {110, 50, 50, 70, 110, 170, 90, 120, 80, 70};
+        for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+        // 운행 중 = 초록, 보고 끊김 = 주황, 운행 완료 = 회색
+        table.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object val, boolean isSel, boolean hasFocus, int row, int col) {
+                Component c = super.getTableCellRendererComponent(tbl, val, isSel, hasFocus, row, col);
+                if (!isSel) {
+                    String status = String.valueOf(tbl.getValueAt(row, 7));
+                    c.setBackground(status.startsWith("운행 중") ? new Color(232, 248, 238)
+                            : status.startsWith("보고 끊김") ? new Color(255, 243, 224)
+                            : status.startsWith("운행 완료") ? new Color(242, 243, 245) : Color.WHITE);
+                }
+                return c;
+            }
+        });
+        panel.add(new JScrollPane(table), BorderLayout.CENTER);
+
+        lblLiveSummary = new JLabel(" ");
+        lblLiveSummary.setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        JButton btnRefresh = new JButton("새로고침");
+        btnRefresh.addActionListener(e -> refreshLiveTable());
+        JPanel bottom = new JPanel(new BorderLayout());
+        bottom.add(lblLiveSummary, BorderLayout.WEST);
+        JLabel hint = new JLabel("기사 앱에서 인원·정거장을 바꾸면 바로 반영됩니다 (15초마다 자동 새로고침)  ");
+        hint.setForeground(Color.DARK_GRAY);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        right.add(hint);
+        right.add(btnRefresh);
+        bottom.add(right, BorderLayout.EAST);
+        panel.add(bottom, BorderLayout.SOUTH);
+
+        // 기사 보고가 들어오면 바로, 그 외에는 15초마다 (앱 접속 여부·보고 끊김 표시 갱신)
+        shuttleServer.addListener(new ShuttleServer.Listener() {
+            @Override
+            public void onLog(String line) {
+            }
+
+            @Override
+            public void onStateChanged(boolean running, int clientCount) {
+                SwingUtilities.invokeLater(() -> refreshLiveTableIfVisible(panel));
+            }
+
+            @Override
+            public void onBusStatus() {
+                SwingUtilities.invokeLater(() -> refreshLiveTableIfVisible(panel));
+            }
+        });
+        new Timer(15_000, e -> refreshLiveTableIfVisible(panel)).start();
+        return panel;
+    }
+
+    private void refreshLiveTableIfVisible(JPanel panel) {
+        if (panel.isShowing()) refreshLiveTable();
+    }
+
+    private void refreshLiveTable() {
+        if (liveTableModel == null) return;
+        try {
+            java.time.LocalDateTime now = java.time.LocalDateTime.now();
+            java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+            List<ShuttleDTO.OperationReport> reports = adminService.getReportList(java.time.LocalDate.now(), null);
+            reports.sort((a, b) -> b.updatedAt.compareTo(a.updatedAt));   // 최근 보고가 위로
+            liveTableModel.setRowCount(0);
+            int running = 0, stale = 0, done = 0;
+            for (ShuttleDTO.OperationReport r : reports) {
+                long minutesAgo = java.time.Duration.between(java.time.LocalDateTime.parse(r.updatedAt, fmt), now).toMinutes();
+                String status;
+                if ("COMPLETED".equals(r.status)) {
+                    status = "운행 완료";
+                    done++;
+                } else if (minutesAgo > 60) {
+                    status = "보고 끊김 (" + minutesAgo + "분 전)";
+                    stale++;
+                } else {
+                    status = "DELAYED".equals(r.status) ? "운행 중 (지연)" : "운행 중";
+                    running++;
+                }
+                String line = r.routeName.contains("_") ? r.routeName.substring(0, r.routeName.indexOf('_')) : r.routeName;
+                liveTableModel.addRow(new Object[]{
+                        line, r.turnNumber + "회", r.vehicleSeq + "호차",
+                        r.driverName != null ? r.driverName : "-",
+                        r.plateNumber != null ? r.plateNumber : "-",
+                        r.stationName != null ? r.stationName : "-",
+                        r.passengers + (r.capacity != null ? " / " + r.capacity : ""),
+                        status,
+                        r.updatedAt.substring(11, 16),
+                        shuttleServer.isDriverOnline(r.driverId) ? "접속 중" : "-"
+                });
+            }
+            lblLiveSummary.setText(reports.isEmpty() ? "  오늘 들어온 기사 보고가 없습니다."
+                    : "  운행 중 " + running + "대 · 운행 완료 " + done + "건" + (stale > 0 ? " · 보고 끊김 " + stale + "건" : "")
+                    + "   (마지막 확인 " + now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) + ")");
+        } catch (Exception ex) {
+            lblLiveSummary.setText("  운행 현황을 불러오지 못했습니다: " + ex.getMessage());
+        }
     }
 
     private JPanel createBasePanel(String titleText) {

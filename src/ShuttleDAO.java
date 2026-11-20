@@ -743,6 +743,59 @@ public class ShuttleDAO {
         return list;
     }
 
+    /**
+     * 기사 정보와 전담 버스 수정 (트랜잭션). newPassword 가 null 이면 비밀번호는 그대로.
+     * 전담 버스가 없던 기사면 새로 만든다.
+     */
+    public void updateDriverWithBus(String driverId, String name, String phone, String newPassword,
+                                    String plateNumber, int capacity) throws SQLException {
+        Connection conn = null;
+        try {
+            conn = DBConnectionManager.getConnection();
+            conn.setAutoCommit(false);
+            String driverSql = newPassword == null
+                    ? "UPDATE driver SET name = ?, phone = ? WHERE driver_id = ?"
+                    : "UPDATE driver SET name = ?, phone = ?, password = ? WHERE driver_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(driverSql)) {
+                ps.setString(1, name);
+                ps.setString(2, phone);
+                if (newPassword == null) {
+                    ps.setString(3, driverId);
+                } else {
+                    ps.setString(3, newPassword);
+                    ps.setString(4, driverId);
+                }
+                if (ps.executeUpdate() == 0) throw new SQLException("기사(" + driverId + ")를 찾을 수 없습니다.");
+            }
+            int updated;
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "UPDATE bus SET plate_number = ?, capacity = ? WHERE driver_id = ?")) {
+                ps.setString(1, plateNumber);
+                ps.setInt(2, capacity);
+                ps.setString(3, driverId);
+                updated = ps.executeUpdate();
+            }
+            if (updated == 0) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO bus (plate_number, capacity, driver_id) VALUES (?, ?, ?)")) {
+                    ps.setString(1, plateNumber);
+                    ps.setInt(2, capacity);
+                    ps.setString(3, driverId);
+                    ps.executeUpdate();
+                }
+            }
+            conn.commit();
+        } catch (SQLException e) {
+            if (conn != null) conn.rollback();
+            throw e;
+        } finally {
+            if (conn != null) {
+                conn.setAutoCommit(true);
+                conn.close();
+            }
+        }
+    }
+
     // 10. [1:1 통합] 버스기사 + 전담 버스 동시 등록 (트랜잭션)
     public void insertDriverWithBus(ShuttleDTO.DriverInfo driver, String plateNumber, int capacity) throws SQLException {
         String insertDriverSql = "INSERT INTO driver (driver_id, password, name, phone) VALUES (?, ?, ?, ?)";

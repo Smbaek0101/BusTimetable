@@ -25,19 +25,26 @@ import java.util.TimeZone;
 /**
  * 홈·상세 화면의 시간표. (소켓 통신 명세서 6장)
  * 서버(관리자 프로그램)의 GET_SERVICE_DAY → GET_ROUTES → GET_SCHEDULE 로 그날 시간표를 받아
- * 방향별 구간(legs)을 BusTrip 으로 바꾼다. 서버에 연결할 수 없을 때만 앱에 들어 있는
- * bus_schedule.json(예비용)을 쓰며, isLastFromServer() 로 어느 쪽인지 알려준다.
+ * 방향별 구간(legs)을 BusTrip 으로 바꾼다. 서버에 연결할 수 없을 때만 예비 시간표를 쓰며,
+ * isLastFromServer() 로 어느 쪽인지 알려준다.
+ * 예비 시간표: 서버에 연결될 때마다(또는 관리자가 시간표를 바꾸면) GET_OFFLINE_SCHEDULE 로 받은 최신 시간표를
+ * 폰에 저장해 두고(offline_schedule.json) 그것을 쓴다. 한 번도 받지 못했으면 앱에 들어 있는 bus_schedule.json.
  * 모든 메서드는 작업 스레드(BusRefresh)에서 호출된다.
  */
 final class BusRepository {
     static final String SERVICE_TIME_ZONE = "Asia/Seoul";
-    private static final String SCHEDULE_FILE = "bus_schedule.json";
+    private static final String SCHEDULE_FILE = "bus_schedule.json";          // 앱 내장 (설치 직후용)
+    private static final String OFFLINE_CACHE_FILE = "offline_schedule.json"; // 서버에서 받아 저장한 최신 시간표
+
+    /** true 면 다음 서버 조회 때 예비 시간표를 다시 받아 저장 (앱 시작, 시간표 변경 알림, 서버 주소 변경) */
+    private static volatile boolean offlineCacheDirty = true;
 
     /** GET_ROUTES 결과: "천안역|WEEKDAY" → "천안역_평일" (노선 목록은 자주 바뀌지 않으므로 앱 실행 동안 보관) */
     private static volatile Map<String, String> routeNames;
 
     private final Context appContext;
     private volatile boolean lastFromServer;
+    private volatile String offlineSavedAt;   // 마지막 예비 시간표가 저장된 시각 (앱 내장 파일이면 null)
 
     BusRepository(Context context) {
         appContext = context.getApplicationContext();
@@ -46,6 +53,11 @@ final class BusRepository {
     /** 마지막으로 불러온 시간표가 서버에서 온 것인지 (false 면 앱 내장 예비 시간표) */
     boolean isLastFromServer() {
         return lastFromServer;
+    }
+
+    /** 서버 대신 보여 준 예비 시간표를 서버에서 받은 시각 ("2026-11-20 20:51"), 앱 내장 파일이면 null */
+    String getOfflineSavedAt() {
+        return offlineSavedAt;
     }
 
     List<BusTrip> loadTodayTrips(BusRoute route) throws IOException, JSONException, ParseException {
@@ -74,6 +86,7 @@ final class BusRepository {
         try {
             List<BusTrip> trips = loadTripsFromServer(route, serviceDate);
             lastFromServer = true;
+            refreshOfflineCacheIfNeeded();
             return trips;
         } catch (IOException | JSONException serverError) {
             // 서버 미실행·네트워크 문제 → 앱 내장 시간표로 대신 표시
@@ -199,9 +212,32 @@ final class BusRepository {
         return String.format(Locale.KOREA, "%02d:%02d", m / 60, m % 60);
     }
 
-    /** 관리자가 시간표를 바꿨을 때(SCHEDULE_UPDATED) 노선 이름 목록도 다시 받도록 */
+    /** 관리자가 시간표를 바꿨을 때(SCHEDULE_UPDATED) 노선 이름 목록·예비 시간표도 다시 받도록 */
     static void clearRouteCache() {
         routeNames = null;
+        offlineCacheDirty = true;
+    }
+
+    /** 서버에 연결된 김에 예비 시간표(전체 노선·요일)를 받아 폰에 저장. 실패해도 화면에는 영향 없음 */
+    private void refreshOfflineCacheIfNeeded() {
+        if (!offlineCacheDirty) return;
+        try {
+            JSONObject schedule = ShuttleClient.getInstance().requestBlocking("GET_OFFLINE_SCHEDULE", new JSONObject());
+            if (schedule.optJSONArray("trips") == null || schedule.getJSONArray("trips").length() == 0) return;
+            java.io.File dir = appContext.getFilesDir();
+            java.io.File tmp = new java.io.File(dir, OFFLINE_CACHE_FILE + ".tmp");
+            try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(tmp), StandardCharsets.UTF_8)) {
+                w.write(schedule.toString());
+            }
+            java.io.File target = new java.io.File(dir, OFFLINE_CACHE_FILE);
+            if (!tmp.renameTo(target)) {
+                target.delete();
+                if (!tmp.renameTo(target)) return;
+            }
+            offlineCacheDirty = false;
+        } catch (IOException | JSONException e) {
+            android.util.Log.w("BusRepository", "예비 시간표 저장 실패", e);
+        }
     }
 
     /** 서버 알림의 노선 이름(예: 천안역_평일)이 이 노선 것인지. 노선 이름이 없으면(전체 변경) true */
@@ -246,7 +282,30 @@ final class BusRepository {
         return trips;
     }
 
+    /** 예비 시간표: 서버에서 받아 저장한 것이 있으면 그것, 없거나 깨졌으면 앱 내장 파일 */
     private JSONObject readSchedule() throws IOException, JSONException {
+        java.io.File cache = new java.io.File(appContext.getFilesDir(), OFFLINE_CACHE_FILE);
+        if (cache.isFile()) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    new java.io.FileInputStream(cache), StandardCharsets.UTF_8))) {
+                StringBuilder json = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) json.append(line);
+                JSONObject saved = new JSONObject(json.toString());
+                if (saved.optJSONArray("trips") != null && saved.has("exceptions")) {
+                    String at = saved.optString("generatedAt", "");
+                    offlineSavedAt = at.length() >= 16 ? at.substring(0, 16) : at;
+                    return saved;
+                }
+            } catch (IOException | JSONException e) {
+                android.util.Log.w("BusRepository", "저장된 예비 시간표를 읽지 못해 앱 내장 시간표를 씀", e);
+            }
+        }
+        offlineSavedAt = null;
+        return readBundledSchedule();
+    }
+
+    private JSONObject readBundledSchedule() throws IOException, JSONException {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 appContext.getAssets().open(SCHEDULE_FILE), StandardCharsets.UTF_8))) {
             StringBuilder json = new StringBuilder();

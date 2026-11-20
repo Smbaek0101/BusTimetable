@@ -503,11 +503,12 @@ public class DriverTripDAO {
     public List<ShuttleDTO.OperationReport> selectReportList(LocalDate date, String routeName) throws SQLException {
         String sql = "SELECT ol.dispatch_id, ol.vehicle_seq, ol.current_passengers, s.station_name, ol.status, " +
                 "       DATE_FORMAT(ol.updated_at, '%Y-%m-%d %H:%i:%s') AS updated, b.capacity, " +
-                "       r.route_name, d.turn_number " +
+                "       r.route_name, d.turn_number, ol.driver_id, dr.name AS driver_name, b.plate_number " +
                 "FROM operation_log ol " +
                 "JOIN dispatch d ON ol.dispatch_id = d.dispatch_id JOIN route r ON d.route_id = r.route_id " +
                 "LEFT JOIN station s ON ol.current_station_id = s.station_id " +
                 "LEFT JOIN bus b ON ol.bus_id = b.bus_id " +
+                "LEFT JOIN driver dr ON ol.driver_id = dr.driver_id " +
                 "WHERE ol.operation_date = ?" + (routeName != null ? " AND r.route_name = ?" : "") +
                 " ORDER BY r.route_id, d.turn_number, ol.vehicle_seq";
         List<ShuttleDTO.OperationReport> list = new ArrayList<>();
@@ -527,6 +528,9 @@ public class DriverTripDAO {
                     r.capacity = (Integer) rs.getObject("capacity");
                     r.routeName = rs.getString("route_name");
                     r.turnNumber = rs.getInt("turn_number");
+                    r.driverId = rs.getString("driver_id");
+                    r.driverName = rs.getString("driver_name");
+                    r.plateNumber = rs.getString("plate_number");
                     list.add(r);
                 }
             }

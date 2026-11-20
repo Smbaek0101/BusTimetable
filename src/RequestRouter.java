@@ -57,6 +57,8 @@ public class RequestRouter {
                     return reportStatus(client, data);
                 case "GET_ROUTES":
                     return getRoutes();
+                case "GET_OFFLINE_SCHEDULE":
+                    return getOfflineSchedule();
                 case "GET_SCHEDULE":
                     return getSchedule(data);
                 case "GET_SERVICE_DAY":
@@ -334,6 +336,7 @@ public class RequestRouter {
         saved.turnNumber = mine.turnNumber;
         saved.capacity = bus != null ? (Integer) bus[1] : null;
         server.broadcast("BUS_STATUS", busStatusJson(saved));
+        server.fireBusStatus();   // 관리자 [실시간 운행 현황] 바로 갱신
         return reportJson(saved);
     }
 
@@ -371,6 +374,54 @@ public class RequestRouter {
     // ------------------------------------------------------------------
     // GET_ROUTES / GET_SCHEDULE / GET_SERVICE_DAY (시간표, 명세서 6장)
     // ------------------------------------------------------------------
+
+    /**
+     * 앱 예비 시간표 (서버에 연결할 수 없을 때 앱이 대신 보여 줌). 앱 내장 bus_schedule.json 과 같은 형식.
+     * 앱은 서버에 연결될 때·시간표가 바뀔 때 이것을 받아 폰에 저장해 둔다 → 관리자가 학기마다 시간표를 바꿔도 예비 시간표가 따라감.
+     * {generatedAt, exceptions{날짜: 운행방식}, trips[{route, key, days, departure, stops}]}
+     */
+    private JsonObject getOfflineSchedule() throws SQLException {
+        JsonObject res = new JsonObject();
+        res.addProperty("source", "server");
+        res.addProperty("generatedAt", java.time.LocalDateTime.now().withNano(0).toString().replace('T', ' '));
+
+        JsonObject exceptions = new JsonObject();
+        for (Map.Entry<String, String> e : service.getCalendarExceptions().entrySet()) {
+            exceptions.addProperty(e.getKey(), e.getValue());
+        }
+        res.add("exceptions", exceptions);
+
+        List<String> dayOrder = List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
+        JsonArray trips = new JsonArray();
+        for (ScheduleDAO.RouteRow r : service.getRoutes()) {
+            String routeKey = OFFLINE_ROUTE_KEYS.get(r.line);
+            if (routeKey == null) continue;   // 앱이 모르는 노선
+            String prefix = "WEEKDAY".equals(r.dayType) ? "weekday" : "SATURDAY".equals(r.dayType) ? "6" : "7";
+            ScheduleDAO.Schedule s = service.getSchedule(r.routeName, null);
+            if (s == null) continue;
+            for (ScheduleDAO.ScheduleTrip t : s.trips) {
+                StringBuilder days = new StringBuilder();
+                for (String d : t.days) days.append(dayOrder.indexOf(d) + 1);
+                for (ScheduleDAO.Leg leg : t.legs) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("route", routeKey);
+                    o.addProperty("key", prefix + "-" + t.turn + "-" + ("TO_CAMPUS".equals(leg.direction) ? "in" : "out"));
+                    o.addProperty("days", days.toString());
+                    o.addProperty("departure", leg.departure);
+                    JsonArray stops = new JsonArray();
+                    for (ScheduleDAO.LegStop ls : leg.stops) stops.add(ls.name);
+                    o.add("stops", stops);
+                    trips.add(o);
+                }
+            }
+        }
+        res.add("trips", trips);
+        return res;
+    }
+
+    /** 앱 노선 키 (BusRoute.key) */
+    private static final Map<String, String> OFFLINE_ROUTE_KEYS = Map.of(
+            "천안역", "cheonan", "천안아산역", "cheonan_asan", "천안터미널", "cheonan_terminal", "온양온천역", "onyang");
 
     private JsonObject getRoutes() throws SQLException {
         JsonArray arr = new JsonArray();

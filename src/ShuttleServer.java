@@ -37,6 +37,23 @@ public class ShuttleServer {
         void onLog(String line);
 
         void onStateChanged(boolean running, int clientCount);
+
+        /** 기사 운행 보고가 저장됨 (관리자 실시간 운행 현황 갱신용) */
+        default void onBusStatus() {
+        }
+    }
+
+    /** 기사 앱이 지금 서버에 로그인해 있는지 (관리자 실시간 운행 현황의 "앱 접속") */
+    public boolean isDriverOnline(String driverId) {
+        if (driverId == null) return false;
+        for (ClientHandler c : clients) {
+            if (c.getRole() == ClientHandler.Role.DRIVER && driverId.equals(c.getDriverId())) return true;
+        }
+        return false;
+    }
+
+    void fireBusStatus() {
+        for (Listener l : listeners) l.onBusStatus();
     }
 
     /** 로그인 중인 기사의 운행 시간을 확인하는 주기(초) */
@@ -171,6 +188,19 @@ public class ShuttleServer {
                 data.addProperty("reason", "다른 기기에서 로그인했습니다.");
                 c.sendEvent("FORCE_LOGOUT", data);
                 log(c.describe() + " 강제 로그아웃 (다른 기기에서 로그인)");
+                c.becomeGuest();
+            }
+        }
+    }
+
+    /** 관리자가 기사 계정을 바꿨을 때(비밀번호 재설정 등): 그 기사로 로그인한 연결을 로그아웃시킴 */
+    public void forceLogoutDriver(String driverId, String reason) {
+        for (ClientHandler c : clients) {
+            if (c.getRole() == ClientHandler.Role.DRIVER && driverId.equals(c.getDriverId())) {
+                JsonObject data = new JsonObject();
+                data.addProperty("reason", reason);
+                c.sendEvent("FORCE_LOGOUT", data);
+                log(c.describe() + " 강제 로그아웃 (" + reason + ")");
                 c.becomeGuest();
             }
         }

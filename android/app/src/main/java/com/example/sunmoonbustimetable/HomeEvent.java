@@ -208,7 +208,9 @@ final class HomeEvent {
         loadedTrips = trips;
         // 서버 시간표인지, 서버에 연결하지 못해 앱 내장 예비 시간표를 보여주는지 표시
         TextView source = screen.findViewById(R.id.bus_home_source);
+        String savedAt = repository.getOfflineSavedAt();
         source.setText(repository.isLastFromServer() ? context.getString(R.string.bus_schedule_source_server)
+                : savedAt != null ? context.getString(R.string.bus_home_source_cached, ServerConfig.getHost(), savedAt)
                 : context.getString(R.string.bus_home_source_offline, ServerConfig.getHost()));
         renderTrips();
     }

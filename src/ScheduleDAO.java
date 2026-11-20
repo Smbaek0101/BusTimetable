@@ -76,6 +76,18 @@ public class ScheduleDAO {
     // GET_ROUTES
     // ------------------------------------------------------------------
 
+    /** 특수일 운행 예외 (날짜 yyyy-MM-dd → NO_SERVICE / AS_SUNDAY / AS_SATURDAY), 날짜순 */
+    public Map<String, String> selectCalendarExceptions() throws SQLException {
+        Map<String, String> map = new LinkedHashMap<>();
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT DATE_FORMAT(exception_date, '%Y-%m-%d'), operation_type FROM calendar_exception ORDER BY exception_date");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) map.put(rs.getString(1), rs.getString(2));
+        }
+        return map;
+    }
+
     public List<RouteRow> selectRoutes() throws SQLException {
         String sql = "SELECT route_name, day_category, to_campus_path, from_campus_path FROM route ORDER BY route_id";
         List<RouteRow> list = new ArrayList<>();

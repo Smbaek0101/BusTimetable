@@ -210,6 +210,10 @@ public class ShuttleAdminService {
     private final ScheduleDAO scheduleDao = new ScheduleDAO();
 
     // 앱 시간표 (소켓 서버 GET_ROUTES / GET_SCHEDULE)
+    public Map<String, String> getCalendarExceptions() throws SQLException {
+        return scheduleDao.selectCalendarExceptions();
+    }
+
     public List<ScheduleDAO.RouteRow> getRoutes() throws SQLException {
         return scheduleDao.selectRoutes();
     }
@@ -696,6 +700,8 @@ public class ShuttleAdminService {
         ShuttleDTO.DriverInfo driver = new ShuttleDTO.DriverInfo(
                 driverId.trim(), pw, name.trim(), phone.trim()
         );
+        validatePhone(driver.phone);
+        validatePlate(plateNumber.trim());
         if (driver.driverId.length() > 30) throw new IllegalArgumentException("기사 ID는 30자 이내로 입력하세요.");
         if (driver.name.length() > 50) throw new IllegalArgumentException("기사 성함은 50자 이내로 입력하세요.");
         if (driver.phone.length() > 20) throw new IllegalArgumentException("연락처는 20자 이내로 입력하세요.");
@@ -706,6 +712,41 @@ public class ShuttleAdminService {
         } catch (SQLIntegrityConstraintViolationException e) {
             throw new IllegalArgumentException("이미 등록된 기사 ID 또는 차량번호입니다. (" + driver.driverId + " / " + plateNumber.trim() + ")");
         }
+    }
+
+    /** 연락처: 010-1234-5678, 01012345678, 041-530-1234 처럼 0으로 시작하는 전화번호 */
+    static void validatePhone(String phone) {
+        if (phone == null || !phone.trim().matches("0\\d{1,2}-?\\d{3,4}-?\\d{4}")) {
+            throw new IllegalArgumentException("연락처 형식이 올바르지 않습니다. (예: 010-1234-5678) 입력값: " + phone);
+        }
+    }
+
+    /** 차량번호: 충남70자1001, 70자1001, 123가4567 (지역명은 생략 가능) */
+    static void validatePlate(String plate) {
+        if (plate == null || !plate.trim().matches("([가-힣]{2})?\\d{2,3}[가-힣]\\d{4}")) {
+            throw new IllegalArgumentException("차량번호 형식이 올바르지 않습니다. (예: 충남70자1001) 입력값: " + plate);
+        }
+    }
+
+    /**
+     * 기사 정보·전담 버스 수정. newPassword 가 비어 있으면 비밀번호는 그대로.
+     * 비밀번호를 바꿨으면 true (호출한 쪽에서 로그인 중인 기사를 로그아웃시킴)
+     */
+    public boolean updateDriverAndBus(String driverId, String name, String phone, String newPassword,
+                                      String plateNumber, int capacity) throws SQLException {
+        if (name == null || name.trim().isEmpty()) throw new IllegalArgumentException("기사 성함을 입력하세요.");
+        if (name.trim().length() > 50) throw new IllegalArgumentException("기사 성함은 50자 이내로 입력하세요.");
+        validatePhone(phone);
+        validatePlate(plateNumber);
+        if (capacity <= 0) throw new IllegalArgumentException("좌석 정원은 1명 이상이어야 합니다.");
+        String pw = newPassword == null || newPassword.trim().isEmpty() ? null : newPassword.trim();
+        if (pw != null && pw.length() < 4) throw new IllegalArgumentException("새 비밀번호는 4자 이상 입력하세요.");
+        try {
+            dao.updateDriverWithBus(driverId, name.trim(), phone.trim(), pw, plateNumber.trim(), capacity);
+        } catch (SQLIntegrityConstraintViolationException e) {
+            throw new IllegalArgumentException("이미 다른 기사가 쓰는 차량번호입니다: " + plateNumber.trim());
+        }
+        return pw != null;
     }
 
     public void removeDriverAndBus(String driverId) throws SQLException {
