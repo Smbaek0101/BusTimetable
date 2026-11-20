@@ -32,7 +32,7 @@ public class DriverBusAddDialog extends JDialog {
         JPanel headerPanel = new JPanel(new BorderLayout());
         headerPanel.setBackground(new Color(47, 54, 64));
         headerPanel.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
-        JLabel lblHeader = new JLabel("⊕ 버스기사 & 전담 버스 1:1 등록");
+        JLabel lblHeader = new JLabel("+ 버스기사 & 전담 버스 1:1 등록");
         lblHeader.setFont(new Font("맑은 고딕", Font.BOLD, 15));
         lblHeader.setForeground(Color.WHITE);
         headerPanel.add(lblHeader, BorderLayout.WEST);
@@ -121,7 +121,7 @@ public class DriverBusAddDialog extends JDialog {
 
         // 하단 버튼
         JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 5));
-        JButton btnSave = new JButton("💾 등록하기");
+        JButton btnSave = new JButton("등록하기");
         JButton btnCancel = new JButton("취소");
 
         btnSave.setFont(new Font("맑은 고딕", Font.BOLD, 13));

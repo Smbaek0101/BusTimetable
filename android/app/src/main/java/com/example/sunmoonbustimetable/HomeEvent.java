@@ -103,6 +103,14 @@ final class HomeEvent {
         timetable = screen.findViewById(R.id.bus_home_timetable_container);
         routeButton.setOnClickListener(this::openRouteMenu);
         screen.findViewById(R.id.bus_home_refresh).setOnClickListener(view -> refresh.refreshNow());
+        // "선문대 셔틀" 제목 길게 누르기 → 서버 주소 변경 (시연 때 서버 PC 주소가 바뀌어도 다시 빌드하지 않도록)
+        screen.findViewById(R.id.bus_home_title).setOnLongClickListener(view -> {
+            ServerAddressDialog.show(context, () -> {
+                updateDriverButton();
+                refresh.refreshFromEvent();
+            });
+            return true;
+        });
     }
 
     private void setupFilters() {
@@ -196,7 +204,8 @@ final class HomeEvent {
         loadedTrips = trips;
         // 서버 시간표인지, 서버에 연결하지 못해 앱 내장 예비 시간표를 보여주는지 표시
         TextView source = screen.findViewById(R.id.bus_home_source);
-        source.setText(repository.isLastFromServer() ? R.string.bus_schedule_source_server : R.string.bus_schedule_source_offline);
+        source.setText(repository.isLastFromServer() ? context.getString(R.string.bus_schedule_source_server)
+                : context.getString(R.string.bus_home_source_offline, ServerConfig.getHost()));
         renderTrips();
     }
 

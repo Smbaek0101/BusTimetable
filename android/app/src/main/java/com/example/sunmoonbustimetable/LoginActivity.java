@@ -30,6 +30,11 @@ public class LoginActivity extends AppCompatActivity {
         });
 
         setupLogin();
+        // 로고 길게 누르기 → 서버 주소 변경
+        findViewById(R.id.login_logo).setOnLongClickListener(view -> {
+            ServerAddressDialog.show(this, null);
+            return true;
+        });
     }
 
     private EditText idInput;

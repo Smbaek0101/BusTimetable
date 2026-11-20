@@ -93,30 +93,5 @@
                 android:importantForAccessibility="no" />
 
         </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/bus_home_tab_chatbot"
-            android:contentDescription="@string/tab_chatbot"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
-            android:enabled="false">
-            <View
-                android:id="@+id/bus_home_indicator_chatbot"
-                android:layout_width="match_parent"
-                android:layout_height="3dp"
-                android:background="#FFFFFF" />
-
-            <ImageView
-                android:id="@+id/bus_home_icon_chatbot"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginTop="20dp"
-                android:src="@drawable/bus_home_icon_chatbot"
-                android:importantForAccessibility="no" />
-
-        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

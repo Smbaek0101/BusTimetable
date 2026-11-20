@@ -10,7 +10,6 @@ public class TabEvent {
     private View homeTab;
     private View noticeTab;
     private View suggestionTab;
-    private View chatbotTab;
     private ImageView[] tabIcons;
     private View[] tabIndicators;
     private FrameLayout screenContainer;
@@ -25,26 +24,22 @@ public class TabEvent {
         tabIcons = new ImageView[] {
                 root.findViewById(R.id.bus_home_icon_home),
                 root.findViewById(R.id.bus_home_icon_notice),
-                root.findViewById(R.id.bus_home_icon_suggestion),
-                root.findViewById(R.id.bus_home_icon_chatbot)
+                root.findViewById(R.id.bus_home_icon_suggestion)
         };
 
         tabIndicators = new View[] {
                 root.findViewById(R.id.bus_home_indicator_home),
                 root.findViewById(R.id.bus_home_indicator_notice),
-                root.findViewById(R.id.bus_home_indicator_suggestion),
-                root.findViewById(R.id.bus_home_indicator_chatbot)
+                root.findViewById(R.id.bus_home_indicator_suggestion)
         };
 
         homeTab = root.findViewById(R.id.bus_home_tab_home);
         noticeTab = root.findViewById(R.id.bus_home_tab_notice);
         suggestionTab = root.findViewById(R.id.bus_home_tab_suggestion);
-        chatbotTab = root.findViewById(R.id.bus_home_tab_chatbot);
 
         homeTab.setOnClickListener(this::onTabClick);
         noticeTab.setOnClickListener(this::onTabClick);
         suggestionTab.setOnClickListener(this::onTabClick);
-        chatbotTab.setOnClickListener(this::onTabClick);
 
         changeTabColor(currentTab);
         connectHome(root.findViewById(R.id.home));
@@ -59,8 +54,6 @@ public class TabEvent {
             selectTab(Tab.NOTICE);
         } else if (id == R.id.bus_home_tab_suggestion) {
             selectTab(Tab.SUGGESTION);
-        } else if(id == R.id.bus_home_tab_chatbot){
-            selectTab(Tab.CHATBOT);
         }
     }
 

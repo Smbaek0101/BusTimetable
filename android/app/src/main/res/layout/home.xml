@@ -28,6 +28,7 @@
                     android:background="#123E85" />
 
                 <TextView
+                    android:id="@+id/bus_home_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif"

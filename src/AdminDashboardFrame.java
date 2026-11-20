@@ -26,7 +26,7 @@ public class AdminDashboardFrame extends JFrame {
     private final ShuttleServer shuttleServer = new ShuttleServer(adminService);
 
     public AdminDashboardFrame() {
-        setTitle("(가제) 관리자 모드 - 버스 관리 시스템");
+        setTitle("선문대 셔틀 관리자");
         setSize(1320, 760);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setLocationRelativeTo(null);
@@ -35,7 +35,7 @@ public class AdminDashboardFrame extends JFrame {
         JPanel topHeader = new JPanel(new FlowLayout(FlowLayout.CENTER));
         topHeader.setBackground(new Color(30, 39, 46));
         topHeader.setBorder(BorderFactory.createEmptyBorder(12, 0, 12, 0));
-        JLabel headerTitle = new JLabel("(가제) 관리자 모드 - 시간표 및 시스템 관리");
+        JLabel headerTitle = new JLabel("선문대 셔틀 관리자 - 시간표 및 시스템 관리");
         headerTitle.setForeground(Color.WHITE);
         headerTitle.setFont(new Font("맑은 고딕", Font.BOLD, 20));
         topHeader.add(headerTitle);
@@ -159,10 +159,10 @@ public class AdminDashboardFrame extends JFrame {
         JSeparator sep2 = new JSeparator(SwingConstants.VERTICAL);
         sep2.setPreferredSize(new Dimension(2, 24));
 
-        JButton btnRouteCheonan = createFilterBtn("🚌 천안역", true);
-        JButton btnRouteAsan = createFilterBtn("🚌 천안아산역", false);
-        JButton btnRouteTerminal = createFilterBtn("🚌 천안터미널", false);
-        JButton btnRouteOnesen = createFilterBtn("🚌 온양온천", false);
+        JButton btnRouteCheonan = createFilterBtn("천안역", true);
+        JButton btnRouteAsan = createFilterBtn("천안아산역", false);
+        JButton btnRouteTerminal = createFilterBtn("천안터미널", false);
+        JButton btnRouteOnesen = createFilterBtn("온양온천", false);
 
         filterButtonsPanel.add(btnWeekday);
         filterButtonsPanel.add(btnWeekend);
@@ -216,9 +216,9 @@ public class AdminDashboardFrame extends JFrame {
         sortFilterPanel.add(cmbDayFilter);
 
         JPanel actionButtonsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        JButton btnAssignDriver = new JButton("👤 기사 배정");
-        JButton btnAddRow = new JButton("⊕ 추가");
-        JButton btnSaveDB = new JButton("💾 저장");
+        JButton btnAssignDriver = new JButton("기사 배정");
+        JButton btnAddRow = new JButton("+ 추가");
+        JButton btnSaveDB = new JButton("저장");
         JButton btnDeleteRow = new JButton("선택 삭제");
 
         btnAssignDriver.setFont(new Font("맑은 고딕", Font.BOLD, 12));
@@ -484,7 +484,7 @@ public class AdminDashboardFrame extends JFrame {
         title.setFont(new Font("맑은 고딕", Font.BOLD, 18));
 
         JPanel btnGroup = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
-        JButton btnAddDriverBus = new JButton("⊕ 기사 & 버스 추가");
+        JButton btnAddDriverBus = new JButton("+ 기사 & 버스 추가");
         JButton btnDelDriverBus = new JButton("선택 동시 삭제");
 
         btnAddDriverBus.setFont(new Font("맑은 고딕", Font.BOLD, 13));
@@ -722,7 +722,7 @@ public class AdminDashboardFrame extends JFrame {
         return panel;
     }
 
-    // 앱 연동 서버: 시작/중지, 이 PC 주소(시연 때 앱 ServerConfig.HOST 값), 접속자 수, 통신 로그
+    // 앱 연동 서버: 시작/중지, 이 PC 주소(시연 때 앱에서 입력할 서버 주소), 접속자 수, 통신 로그
     private JPanel createServerPanel() {
         JPanel panel = createBasePanel("■ 앱 연동 서버 (소켓)");
 
@@ -760,7 +760,7 @@ public class AdminDashboardFrame extends JFrame {
 
         JLabel lblAddress = new JLabel("<html>포트 <b>" + ShuttleServer.PORT + "</b> · 이 PC 주소: <b>"
                 + String.join(" / ", ShuttleServer.localIPv4Addresses()) + "</b><br>"
-                + "<font color='#596579'>같은 PC 의 에뮬레이터는 10.0.2.2, 다른 PC 는 위 주소를 앱 ServerConfig.HOST 에 넣습니다.</font></html>");
+                + "<font color='#596579'>앱 홈 화면의 '선문대 셔틀' 제목을 길게 눌러 위 주소를 입력합니다. (같은 PC 의 에뮬레이터는 10.0.2.2)</font></html>");
         lblAddress.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
 
         top.add(controlRow, BorderLayout.NORTH);

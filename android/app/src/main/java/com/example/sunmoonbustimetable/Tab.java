@@ -3,8 +3,7 @@ package com.example.sunmoonbustimetable;
 public enum Tab {
     HOME(0),
     NOTICE(1),
-    SUGGESTION(2),
-    CHATBOT(3);
+    SUGGESTION(2);
 
     private final int order;
 

@@ -1,12 +1,11 @@
 <resources>
-    <string name="app_name">SunmoonBusTimeTable</string>
+    <string name="app_name">선문대 셔틀</string>
 
     <!-- 공통-->
     <string name="common_refresh">새로고침 ↻</string>
     <string name="tab_home">홈</string>
     <string name="tab_notice">공지</string>
     <string name="tab_suggestion">건의</string>
-    <string name="tab_chatbot">챗봇</string>
 
     <!-- 홈-->
     <string name="home_title">선문대 셔틀</string>
@@ -29,7 +28,8 @@
     <!-- 버스 정보 표시 -->
     <string name="bus_schedule_source">시간표 불러오는 중…</string>
     <string name="bus_schedule_source_server">관리자 시간표 기준 · 기사 보고 시 좌석·위치 바로 반영</string>
-    <string name="bus_schedule_source_offline">서버에 연결할 수 없어 앱에 저장된 예비 시간표를 표시합니다</string>
+    <string name="bus_schedule_source_offline">서버(%1$s)에 연결할 수 없어 앱에 저장된 예비 시간표를 표시합니다</string>
+    <string name="bus_home_source_offline">서버(%1$s)에 연결할 수 없어 앱에 저장된 예비 시간표를 표시합니다 · 상단 제목을 길게 눌러 서버 주소 변경</string>
     <string name="bus_refresh_countdown">자동 갱신까지 %1$d초</string>
     <string name="bus_refresh_loading">조회 중…</string>
     <string name="bus_last_checked">마지막 조회 %1$s</string>
@@ -166,4 +166,13 @@
     <string name="notice_push_title">[셔틀 공지] %1$s</string>
     <string name="notice_author_admin">관리자</string>
     <string name="driver_schedule_updated">관리자가 시간표·배정을 변경해 운행 목록을 다시 불러왔습니다</string>
+    <!-- 서버 주소 설정 (홈 제목·로그인 로고 길게 누르기) -->
+    <string name="server_address_title">서버 주소</string>
+    <string name="server_address_message">관리자 프로그램 [앱 연동 서버] 화면의 \"이 PC 주소\"를 입력하세요. (포트 %1$d)\n같은 PC 의 에뮬레이터는 10.0.2.2</string>
+    <string name="server_address_hint">예: 192.168.0.11</string>
+    <string name="server_address_save">저장</string>
+    <string name="server_address_cancel">취소</string>
+    <string name="server_address_default">기본값(%1$s)</string>
+    <string name="server_address_invalid">IP 주소 형식이 아닙니다 (예: 192.168.0.11)</string>
+    <string name="server_address_saved">서버 주소: %1$s:%2$d</string>
 </resources>

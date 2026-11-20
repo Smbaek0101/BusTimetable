@@ -114,7 +114,7 @@ public class ClientHandler implements Runnable {
             sendOk(reqId, cmd, result);
             return true;
         } catch (ApiException e) {
-            server.log(describe() + " ✗ " + cmd + " : " + e.getCode() + " (" + e.getMessage() + ")");
+            server.log(describe() + " 실패 " + cmd + " : " + e.getCode() + " (" + e.getMessage() + ")");
             sendError(reqId, cmd, e);
             return !e.isCloseConnection();
         }

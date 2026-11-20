@@ -98,7 +98,7 @@ public class DriverAssignDialog extends JDialog {
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         btnClearTemp = new JButton("임시 배정 해제");
-        JButton btnSave = new JButton("💾 저장");
+        JButton btnSave = new JButton("저장");
         JButton btnCancel = new JButton("취소");
         btnSave.setFont(new Font("맑은 고딕", Font.BOLD, 13));
         btnSave.setBackground(new Color(46, 204, 113));

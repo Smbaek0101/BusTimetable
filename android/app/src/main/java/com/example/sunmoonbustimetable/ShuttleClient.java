@@ -134,6 +134,28 @@ public final class ShuttleClient {
         });
     }
 
+    /**
+     * 서버 주소를 바꿨을 때: 지금 연결을 끊고 기사 로그인도 지운다 (다른 서버의 계정일 수 있으므로).
+     * 다음 요청부터 새 주소로 접속한다.
+     */
+    public void changeServer() {
+        clearSession();
+        BusRepository.clearRouteCache();
+        io.execute(() -> {
+            if (reconnectTask != null) reconnectTask.cancel(false);
+            reconnectTask = null;
+            reconnectDelaySec = 1;
+            Connection conn = connection;
+            connection = null;
+            if (pingTask != null) pingTask.cancel(false);
+            if (conn != null) conn.close();
+            for (Integer id : pending.keySet()) {
+                Pending p = pending.remove(id);
+                if (p != null && p.async) p.fail(ERR_NETWORK, "서버 주소가 바뀌어 요청을 취소했습니다.");
+            }
+        });
+    }
+
     public DriverSession getSession() {
         return session;
     }
@@ -144,8 +166,8 @@ public final class ShuttleClient {
             try {
                 ensureConnected();
             } catch (IOException e) {
-                Log.w(TAG, "connect failed: " + ServerConfig.HOST + ":" + ServerConfig.PORT + " - " + e);
-                deliverError(callback, ERR_NETWORK, "서버에 연결할 수 없습니다. (" + ServerConfig.HOST + ":" + ServerConfig.PORT + ")");
+                Log.w(TAG, "connect failed: " + ServerConfig.getHost() + ":" + ServerConfig.PORT + " - " + e);
+                deliverError(callback, ERR_NETWORK, "서버에 연결할 수 없습니다. (" + ServerConfig.getHost() + ":" + ServerConfig.PORT + ")");
                 return;
             } catch (ServerError e) {
                 deliverError(callback, e.code, e.getMessage());
@@ -207,7 +229,7 @@ public final class ShuttleClient {
         if (connection != null) connection.close();
 
         Socket socket = new Socket();
-        socket.connect(new InetSocketAddress(ServerConfig.HOST, ServerConfig.PORT), ServerConfig.CONNECT_TIMEOUT_MS);
+        socket.connect(new InetSocketAddress(ServerConfig.getHost(), ServerConfig.PORT), ServerConfig.CONNECT_TIMEOUT_MS);
         socket.setTcpNoDelay(true);
         Connection conn = new Connection(socket);
         connection = conn;
