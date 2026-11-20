@@ -539,6 +539,23 @@ public class ShuttleDAO {
         }
     }
 
+    /**
+     * 회차의 금요일 운행이 바뀌었을 때 담당 기사의 운행 요일도 맞춤.
+     * 월~목 전체를 맡던 기사는 월~금으로, 금요일을 빼면 모든 호차에서 FRI 제거.
+     * (2호차 "MON,TUE"처럼 일부 요일만 맡는 배정은 금요일 추가 시 그대로 둠)
+     */
+    public void updateFridayActiveDays(int dispatchId, boolean fri) throws SQLException {
+        String sql = fri
+                ? "UPDATE dispatch_bus SET active_days = 'MON,TUE,WED,THU,FRI' WHERE dispatch_id = ? AND active_days = 'MON,TUE,WED,THU'"
+                : "UPDATE dispatch_bus SET active_days = TRIM(BOTH ',' FROM REPLACE(CONCAT(',', active_days, ','), ',FRI,', ',')) "
+                + "WHERE dispatch_id = ? AND FIND_IN_SET('FRI', active_days) > 0";
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, dispatchId);
+            ps.executeUpdate();
+        }
+    }
+
     // 셀 수정으로 캠퍼스 출발/도착 운행 여부가 바뀌면 direction_type 도 함께 맞춤
     public void updateDirectionType(int dispatchId, String directionType) throws SQLException {
         String sql = "UPDATE dispatch SET direction_type = ? WHERE dispatch_id = ?";

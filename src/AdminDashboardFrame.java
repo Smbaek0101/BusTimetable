@@ -12,6 +12,8 @@ public class AdminDashboardFrame extends JFrame {
     private DefaultTableModel scheduleTableModel;
     private DefaultTableModel driverBusTableModel;
     private DefaultTableModel boardTableModel;
+    private DefaultTableModel noticeTableModel;
+    private List<BoardDAO.NoticeAdminRow> noticeRows = new java.util.ArrayList<>();
     private List<ShuttleDTO.PostInfo> boardPosts = new java.util.ArrayList<>();
     private JLabel lblCurrentFilter;
     private JLabel lblRoutePath;
@@ -106,7 +108,10 @@ public class AdminDashboardFrame extends JFrame {
             refreshBoardTable();
             cardLayout.show(mainContentPanel, "BOARD");
         });
-        btnNotice.addActionListener(e -> cardLayout.show(mainContentPanel, "NOTICE"));
+        btnNotice.addActionListener(e -> {
+            refreshNoticeTable();
+            cardLayout.show(mainContentPanel, "NOTICE");
+        });
     }
 
     private JButton createSidebarButton(String text) {
@@ -672,7 +677,69 @@ public class AdminDashboardFrame extends JFrame {
 
         centerForm.add(titleRow, BorderLayout.NORTH);
         centerForm.add(new JScrollPane(contentArea), BorderLayout.CENTER);
-        panel.add(centerForm, BorderLayout.CENTER);
+
+        // 등록한 공지 목록: 발송 여부·예약 시각 확인, 잘못 보낸 공지·예약 취소는 삭제
+        noticeTableModel = new DefaultTableModel(new String[]{"번호", "제목", "상태", "등록일"}, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        JTable noticeTable = new JTable(noticeTableModel);
+        noticeTable.setRowHeight(28);
+        noticeTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        noticeTable.getColumnModel().getColumn(0).setMaxWidth(60);
+        noticeTable.getColumnModel().getColumn(2).setPreferredWidth(150);
+        noticeTable.getColumnModel().getColumn(2).setMaxWidth(200);
+        noticeTable.getColumnModel().getColumn(3).setPreferredWidth(140);
+        noticeTable.getColumnModel().getColumn(3).setMaxWidth(180);
+        JTextArea noticeDetail = new JTextArea("공지를 선택하면 내용이 표시됩니다.");
+        noticeDetail.setEditable(false);
+        noticeDetail.setLineWrap(true);
+        noticeDetail.setWrapStyleWord(true);
+        noticeTable.getSelectionModel().addListSelectionListener(e -> {
+            if (e.getValueIsAdjusting()) return;
+            int row = noticeTable.getSelectedRow();
+            noticeDetail.setText(row < 0 || row >= noticeRows.size() ? "공지를 선택하면 내용이 표시됩니다."
+                    : noticeRows.get(row).content);
+            noticeDetail.setCaretPosition(0);
+        });
+        JSplitPane listSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT,
+                new JScrollPane(noticeTable), new JScrollPane(noticeDetail));
+        listSplit.setResizeWeight(0.65);
+
+        JButton btnNoticeRefresh = new JButton("새로고침");
+        JButton btnNoticeDelete = new JButton("선택 공지 삭제");
+        JPanel listButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        listButtons.add(btnNoticeRefresh);
+        listButtons.add(btnNoticeDelete);
+
+        JPanel listPanel = new JPanel(new BorderLayout(0, 4));
+        listPanel.setBorder(BorderFactory.createTitledBorder("등록한 공지 (예약 대기 포함)"));
+        listPanel.add(listSplit, BorderLayout.CENTER);
+        listPanel.add(listButtons, BorderLayout.SOUTH);
+
+        btnNoticeRefresh.addActionListener(e -> refreshNoticeTable());
+        btnNoticeDelete.addActionListener(e -> {
+            int row = noticeTable.getSelectedRow();
+            if (row < 0 || row >= noticeRows.size()) {
+                JOptionPane.showMessageDialog(this, "삭제할 공지를 먼저 선택하세요.");
+                return;
+            }
+            BoardDAO.NoticeAdminRow n = noticeRows.get(row);
+            String what = n.sent ? "이미 앱에 보낸 공지입니다. 삭제하면 앱 공지 목록에서도 사라집니다."
+                    : "아직 보내지 않은 예약 공지입니다. 삭제하면 예약이 취소됩니다.";
+            int confirm = JOptionPane.showConfirmDialog(this, "[" + n.title + "] 공지를 삭제하시겠습니까?\n" + what,
+                    "공지 삭제 확인", JOptionPane.YES_NO_OPTION);
+            if (confirm != JOptionPane.YES_OPTION) return;
+            try {
+                if (adminService.removeNotice(n.noticeId) && n.sent) shuttleServer.notifyNoticeDeleted(n.noticeId);
+                refreshNoticeTable();
+                JOptionPane.showMessageDialog(this, "공지가 삭제되었습니다.");
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "삭제 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
+            }
+        });
 
         JPanel timerPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         JCheckBox chkTimer = new JCheckBox("예약 발송 활성화");
@@ -691,7 +758,13 @@ public class AdminDashboardFrame extends JFrame {
         timerPanel.add(txtTime);
         timerPanel.add(btnNow);
         timerPanel.add(btnReserve);
-        panel.add(timerPanel, BorderLayout.SOUTH);
+        centerForm.add(timerPanel, BorderLayout.SOUTH);
+
+        JSplitPane formAndList = new JSplitPane(JSplitPane.VERTICAL_SPLIT, centerForm, listPanel);
+        formAndList.setResizeWeight(0.45);
+        formAndList.setBorder(null);
+        panel.add(formAndList, BorderLayout.CENTER);
+        refreshNoticeTable();
 
         btnNow.addActionListener(e -> {
             try {
@@ -700,6 +773,7 @@ public class AdminDashboardFrame extends JFrame {
                 JOptionPane.showMessageDialog(this, "공지가 즉시 등록되었습니다.");
                 txtTitle.setText("");
                 contentArea.setText("");
+                refreshNoticeTable();
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "공지 등록 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
             }
@@ -715,11 +789,29 @@ public class AdminDashboardFrame extends JFrame {
                         + " 예약 발송으로 등록되었습니다.\n(앱 연동 서버가 실행 중이어야 그 시각에 앱에 알림이 갑니다.)");
                 txtTitle.setText("");
                 contentArea.setText("");
+                refreshNoticeTable();
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "예약 등록 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
             }
         });
         return panel;
+    }
+
+    /** 공지 목록 다시 읽기 (예약 공지가 발송되면 상태가 "발송됨"으로 바뀜) */
+    private void refreshNoticeTable() {
+        if (noticeTableModel == null) return;
+        try {
+            noticeRows = adminService.getAllNoticesForAdmin();
+            noticeTableModel.setRowCount(0);
+            for (BoardDAO.NoticeAdminRow n : noticeRows) {
+                String status = n.sent ? (n.scheduled ? "발송됨 (예약 " + n.scheduledTime + ")" : "발송됨")
+                        : "예약 대기 · " + n.scheduledTime;
+                noticeTableModel.addRow(new Object[]{n.noticeId, n.title, status, n.createdAt});
+            }
+        } catch (Exception ex) {
+            noticeRows = new java.util.ArrayList<>();
+            JOptionPane.showMessageDialog(this, "공지 목록 로드 실패: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     // 앱 연동 서버: 시작/중지, 이 PC 주소(시연 때 앱에서 입력할 서버 주소), 접속자 수, 통신 로그

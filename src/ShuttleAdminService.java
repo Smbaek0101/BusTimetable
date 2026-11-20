@@ -6,8 +6,10 @@ import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -57,6 +59,36 @@ public class ShuttleAdminService {
             pt.timeStr = full;
         }
         return pt;
+    }
+
+    /**
+     * 정거장 순서대로 정시(08:30 같은 값)가 늘어나는지 확인. "X·경유·5~10분"은 건너뜀.
+     * 예: 출발 08:30 인데 도착 08:20 이면 오류 (앱 표시와 기사 로그인 허용 시간이 꼬이므로)
+     */
+    private static void checkTimeOrder(List<String> stationNames, List<String> statuses, List<String> times) {
+        String prevStation = null, prevTime = null;
+        for (int i = 0; i < statuses.size(); i++) {
+            if (!"SCHEDULED".equals(statuses.get(i))) continue;
+            String t = times.get(i);
+            if (prevTime != null && t.compareTo(prevTime) <= 0) {
+                throw new IllegalArgumentException("[" + stationNames.get(i) + "] " + t.substring(0, 5) + " 이(가) 앞 정거장 ["
+                        + prevStation + "] " + prevTime.substring(0, 5) + " 보다 빠르거나 같습니다. 정거장 순서대로 시각이 늦어져야 합니다.");
+            }
+            prevStation = stationNames.get(i);
+            prevTime = t;
+        }
+    }
+
+    /** 금요일 운행 여부에 맞춰 특이사항의 "금(X)" 표시를 넣거나 뺌 */
+    static String syncFridayNote(String note, boolean fri) {
+        String n = note == null ? "" : note.trim();
+        if (fri) {
+            n = n.replaceAll("금\\(X\\)\\s*,?\\s*", "").trim();
+            n = n.replaceAll("^,\\s*|\\s*,$", "").trim();
+        } else if (!n.contains("금(X)")) {
+            n = n.isEmpty() ? "금(X)" : "금(X), " + n;
+        }
+        return n;
     }
 
     public List<String> getStationsForRoute(String dayType, String route) throws SQLException {
@@ -186,6 +218,14 @@ public class ShuttleAdminService {
         return scheduleDao.selectSchedule(routeName, dayCode);
     }
 
+    public List<BoardDAO.NoticeAdminRow> getAllNoticesForAdmin() throws SQLException {
+        return boardDao.selectAllNoticesForAdmin();
+    }
+
+    public boolean removeNotice(int noticeId) throws SQLException {
+        return boardDao.deleteNotice(noticeId);
+    }
+
     public List<BoardDAO.NoticeRow> getSentNotices(int limit) throws SQLException {
         return boardDao.selectSentNotices(limit);
     }
@@ -228,19 +268,14 @@ public class ShuttleAdminService {
         return tripDao.upsertReport(date, dispatchId, vehicleSeq, driverId, busId, stationName, passengers, status);
     }
 
-    public void addScheduleDispatch(
+    /**
+     * 신규 배차 등록. 새 배차 ID 를 돌려준다.
+     * 담당 기사는 여기서 배정하지 않음: 화면에서 시간 겹침을 먼저 확인한 뒤 {@link #assignDriver} 로 배정.
+     */
+    public int addScheduleDispatch(
             String dayType, String route, int turnNumber, String dayRule,
             Map<String, String> stationTimeMap,
             boolean allowStudentHall, int busCount, String specialNote) throws SQLException {
-        addScheduleDispatch(dayType, route, turnNumber, dayRule,
-                stationTimeMap, allowStudentHall, busCount, specialNote, null);
-    }
-
-    public void addScheduleDispatch(
-            String dayType, String route, int turnNumber, String dayRule,
-            Map<String, String> stationTimeMap,
-            boolean allowStudentHall, int busCount, String specialNote,
-            String driverId) throws SQLException {
 
         String effectiveDayType = dayType;
         if ("토".equals(dayRule)) effectiveDayType = "토요일";
@@ -251,9 +286,10 @@ public class ShuttleAdminService {
         boolean mon = false, tue = false, wed = false, thu = false, fri = false, sat = false, sun = false;
         if ("월~금".equals(dayRule)) {
             mon = tue = wed = thu = fri = true;
+            specialNote = syncFridayNote(specialNote, true);
         } else if ("월~목".equals(dayRule)) {
             mon = tue = wed = thu = true;
-            if (specialNote == null || specialNote.isBlank()) specialNote = "금(X)";
+            specialNote = syncFridayNote(specialNote, false);   // 월~목이면 특이사항에 "금(X)" 표시
         } else if ("토".equals(dayRule)) {
             sat = true;
         } else if ("일".equals(dayRule)) {
@@ -275,6 +311,16 @@ public class ShuttleAdminService {
             maxOffsets.add(pt.maxOff);
         }
 
+        checkTimeOrder(stationNames, statuses, times);
+
+        // 같은 노선에 같은 순번이 있으면 앱에서 회차가 섞이므로 막음
+        for (ShuttleDTO.ScheduleRow existing : dao.selectSchedulesByRouteName(routeName)) {
+            if (existing.turnNumber == turnNumber) {
+                throw new IllegalArgumentException("이미 " + turnNumber + "회가 있습니다. 다른 순번을 입력하세요. (비어 있는 다음 순번: "
+                        + getNextTurnNumber(effectiveDayType, route) + "회)");
+            }
+        }
+
         if (!statuses.contains("SCHEDULED")) {
             throw new IllegalArgumentException("최소 한 개 정거장에는 정시(예: 08:30)를 입력해야 합니다.");
         }
@@ -294,15 +340,11 @@ public class ShuttleAdminService {
             );
         }
 
-        int newDispatchId = dao.insertNewDispatch(
+        return dao.insertNewDispatch(
                 routeName, turnNumber, mon, tue, wed, thu, fri, sat, sun,
                 allowStudentHall, busCount, specialNote,
                 stationNames, statuses, times, minOffsets, maxOffsets
         );
-
-        if (driverId != null && !driverId.isBlank()) {
-            dao.assignDriverToDispatch(newDispatchId, driverId, 1);
-        }
     }
 
     private String getRoutePrefix(String route) {
@@ -540,14 +582,40 @@ public class ShuttleAdminService {
             throw new IllegalStateException("등교/하교 필터 보기 상태에서는 셀 직접 수정 저장이 제한됩니다. [전체] 탭에서 수정 후 저장해 주세요.");
         }
 
-        // 1차: 전체 셀 형식 검증 (중간에 잘못된 셀이 있으면 아무것도 저장하지 않음)
+        // 1차: 전체 셀 검증 (중간에 잘못된 셀이 있으면 아무것도 저장하지 않음)
+        Map<Integer, Boolean> wasFriday = new HashMap<>();
         for (int r = 0; r < model.getRowCount(); r++) {
+            String turn = String.valueOf(model.getValueAt(r, 2));
+            int dispatchId = Integer.parseInt(model.getValueAt(r, 0).toString());
+
+            // 운행요일: 평일 회차는 "월~금"/"월~목"만, 주말 회차는 바꿀 수 없음
+            Set<String> days = tripDao.selectDispatchDays(dispatchId);
+            String dayInfo = String.valueOf(model.getValueAt(r, 1)).trim();
+            if (days.contains("SAT") || days.contains("SUN")) {
+                String original = days.contains("SAT") ? "토" : "일";
+                if (!original.equals(dayInfo)) {
+                    throw new IllegalArgumentException(turn + " [운행요일] 주말 회차의 요일은 바꿀 수 없습니다. (" + original + ")");
+                }
+            } else if (!"월~금".equals(dayInfo) && !"월~목".equals(dayInfo)) {
+                throw new IllegalArgumentException(turn + " [운행요일] \"월~금\" 또는 \"월~목\" 으로 입력하세요. 입력값: " + dayInfo);
+            }
+            wasFriday.put(dispatchId, days.contains("FRI"));
+
+            List<String> names = new ArrayList<>(), statuses = new ArrayList<>(), times = new ArrayList<>();
             for (int c = 3; c <= colCount - 5; c++) {
                 try {
-                    parseCellInput(String.valueOf(model.getValueAt(r, c)));
+                    ParsedTime pt = parseCellInput(String.valueOf(model.getValueAt(r, c)));
+                    names.add(model.getColumnName(c));
+                    statuses.add(pt.status);
+                    times.add(pt.timeStr);
                 } catch (IllegalArgumentException e) {
-                    throw new IllegalArgumentException((r + 1) + "번째 행 [" + model.getColumnName(c) + "] " + e.getMessage());
+                    throw new IllegalArgumentException(turn + " [" + model.getColumnName(c) + "] " + e.getMessage());
                 }
+            }
+            try {
+                checkTimeOrder(names, statuses, times);
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException(turn + " " + e.getMessage());
             }
         }
 
@@ -563,9 +631,13 @@ public class ShuttleAdminService {
             String busCountStr = model.getValueAt(r, colCount - 3).toString().replaceAll("[^0-9]", "");
             int busCount = busCountStr.isEmpty() ? 1 : Math.max(1, Integer.parseInt(busCountStr));
 
+            boolean weekend = dayInfo.equals("토") || dayInfo.equals("일");
             String note = model.getValueAt(r, colCount - 1).toString();
+            if (!weekend) note = syncFridayNote(note, fri);   // 월~목 ↔ 월~금 에 맞춰 "금(X)" 표시 정리
 
             dao.updateDispatchMeta(dispatchId, fri, allowStudentHall, busCount, note);
+            // 금요일 운행이 바뀌면 담당 기사의 운행 요일(active_days)도 함께 맞춤
+            if (!weekend && wasFriday.get(dispatchId) != fri) dao.updateFridayActiveDays(dispatchId, fri);
 
             Boolean hasCampusDep = null, hasCampusArr = null;
             for (int c = 3; c <= colCount - 5; c++) {

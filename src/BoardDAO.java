@@ -20,6 +20,17 @@ public class BoardDAO {
         public String createdAt;   // yyyy-MM-dd HH:mm
     }
 
+    /** 관리자 공지 목록용 (발송 전 예약 공지 포함) */
+    public static class NoticeAdminRow {
+        public int noticeId;
+        public String title;
+        public String content;
+        public String createdAt;      // yyyy-MM-dd HH:mm
+        public boolean scheduled;
+        public String scheduledTime;  // HH:mm (예약 공지만)
+        public boolean sent;
+    }
+
     public static class PostRow {
         public int postId;
         public String category;
@@ -50,6 +61,39 @@ public class BoardDAO {
             }
         }
         return list;
+    }
+
+    /** 관리자 화면: 모든 공지 (예약 대기 포함), 최신순 */
+    public List<NoticeAdminRow> selectAllNoticesForAdmin() throws SQLException {
+        String sql = "SELECT notice_id, title, content, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created, " +
+                "       is_scheduled, DATE_FORMAT(scheduled_time, '%H:%i') AS st, is_sent " +
+                "FROM notice ORDER BY notice_id DESC";
+        List<NoticeAdminRow> list = new ArrayList<>();
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                NoticeAdminRow n = new NoticeAdminRow();
+                n.noticeId = rs.getInt("notice_id");
+                n.title = rs.getString("title");
+                n.content = rs.getString("content");
+                n.createdAt = rs.getString("created");
+                n.scheduled = rs.getBoolean("is_scheduled");
+                n.scheduledTime = rs.getString("st");
+                n.sent = rs.getBoolean("is_sent");
+                list.add(n);
+            }
+        }
+        return list;
+    }
+
+    /** 공지 삭제. 지웠으면 true */
+    public boolean deleteNotice(int noticeId) throws SQLException {
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement("DELETE FROM notice WHERE notice_id = ?")) {
+            ps.setInt(1, noticeId);
+            return ps.executeUpdate() > 0;
+        }
     }
 
     public NoticeRow selectNotice(int noticeId) throws SQLException {

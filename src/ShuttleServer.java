@@ -215,6 +215,15 @@ public class ShuttleServer {
         }
     }
 
+    /** 이미 보낸 공지를 관리자가 지웠을 때: 앱은 공지 목록을 다시 받고 폰 알림을 지움 */
+    public void notifyNoticeDeleted(int noticeId) {
+        if (!isRunning()) return;
+        JsonObject data = new JsonObject();
+        data.addProperty("noticeId", noticeId);
+        broadcast("NOTICE_DELETED", data);
+        log("공지 삭제 알림 발송: " + noticeId + "번 (" + helloCount() + "명)");
+    }
+
     /** 예약 시각이 된 공지를 발송 처리하고 NOTICE_PUSH 로 보냄 (1분마다) */
     void sendDueNotices() {
         try {

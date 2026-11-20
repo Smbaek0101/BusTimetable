@@ -28,7 +28,7 @@ final class NoticeNotifier {
     static final String PERMISSION = Manifest.permission.POST_NOTIFICATIONS;
     private static final String CHANNEL_ID = "notice";
 
-    /** 공지 목록 화면 등에서 새 공지를 받을 때 */
+    /** 공지 목록 화면 등에서 새 공지를 받거나(NOTICE_PUSH) 공지가 지워졌을 때(NOTICE_DELETED) */
     interface Listener {
         void onNotice(JSONObject notice);
     }
@@ -48,9 +48,14 @@ final class NoticeNotifier {
         ShuttleClient.getInstance().addEventListener((event, data) -> {
             // 시간표 변경: 화면이 꺼져 있어도 다음 조회 때 노선 목록부터 새로 받도록
             if ("SCHEDULE_UPDATED".equals(event)) BusRepository.clearRouteCache();
-            if (!"NOTICE_PUSH".equals(event)) return;
-            show(app, data);
-            for (Listener l : listeners) l.onNotice(data);
+            if ("NOTICE_PUSH".equals(event)) {
+                show(app, data);
+                for (Listener l : listeners) l.onNotice(data);
+            } else if ("NOTICE_DELETED".equals(event)) {
+                // 관리자가 공지를 지움: 남아 있는 폰 알림을 지우고 공지 목록 다시 받기
+                NotificationManagerCompat.from(app).cancel(CHANNEL_ID, data.optInt("noticeId", 0));
+                for (Listener l : listeners) l.onNotice(data);
+            }
         });
     }
 

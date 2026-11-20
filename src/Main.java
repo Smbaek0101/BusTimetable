@@ -1,9 +1,13 @@
 import javax.swing.*;
 
-//TIP 코드를 <b>실행</b>하려면 <shortcut actionId="Run"/>을(를) 누르거나
-// 에디터 여백에 있는 <icon src="AllIcons.Actions.Execute"/> 아이콘을 클릭하세요.
 public class Main {
     public static void main(String[] args) {
+        // 확인·질문 창 버튼을 한글로 (기본값은 OK / Yes / No / Cancel)
+        UIManager.put("OptionPane.okButtonText", "확인");
+        UIManager.put("OptionPane.yesButtonText", "예");
+        UIManager.put("OptionPane.noButtonText", "아니오");
+        UIManager.put("OptionPane.cancelButtonText", "취소");
+
         SwingUtilities.invokeLater(() -> {
             new AdminDashboardFrame().setVisible(true);
         });

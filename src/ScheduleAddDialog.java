@@ -185,12 +185,30 @@ public class ScheduleAddDialog extends JDialog {
                 stationInputs.put(entry.getKey(), entry.getValue().getText().trim());
             }
 
-            adminService.addScheduleDispatch(
+            int dispatchId = adminService.addScheduleDispatch(
                     dayType, route, turnNumber, dayRule,
-                    stationInputs, allowStudentHall, busCount, note, driverId
+                    stationInputs, allowStudentHall, busCount, note
             );
 
-            JOptionPane.showMessageDialog(this, "신규 시간표가 DB에 등록되었습니다.");
+            String message = "신규 시간표가 DB에 등록되었습니다.";
+            if (driverId != null) {
+                // [기사 배정] 과 같은 규칙: 같은 요일·시간대에 이 기사가 맡은 다른 운행이 있으면 먼저 확인
+                java.util.List<String> conflicts = adminService.findAssignConflicts(driverId, dispatchId, null);
+                boolean assign = true;
+                if (!conflicts.isEmpty()) {
+                    int answer = JOptionPane.showConfirmDialog(this,
+                            "선택한 기사(" + driverId + ")가 같은 시간대에 이미 다른 운행을 맡고 있습니다.\n\n"
+                                    + String.join("\n", conflicts) + "\n\n그래도 이 기사로 배정하시겠습니까?",
+                            "기사 시간 겹침", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                    assign = answer == JOptionPane.YES_OPTION;
+                }
+                if (assign) {
+                    adminService.assignDriver(dispatchId, driverId, 1);
+                } else {
+                    message += "\n담당 기사는 배정하지 않았습니다. 표에서 회차를 고른 뒤 [기사 배정]으로 지정하세요.";
+                }
+            }
+            JOptionPane.showMessageDialog(this, message);
             if (onSuccessCallback != null) {
                 onSuccessCallback.run();
             }
