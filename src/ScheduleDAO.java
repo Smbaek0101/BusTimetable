@@ -35,6 +35,8 @@ public class ScheduleDAO {
         public String name;          // 화면용 이름 ("(출발)/(도착)" 제거)
         public String time;          // 정시가 있으면 HH:mm
         public boolean stop;         // false = 정차하지 않는 경유지
+        public Integer minOffset;    // "5~10분" 처럼 앞 정시 정거장 출발 후 걸리는 시간 (분)
+        public Integer maxOffset;
     }
 
     public static class Leg {
@@ -48,6 +50,7 @@ public class ScheduleDAO {
         public Integer livePassengers;  // 이 구간을 지금 달리는 중일 때만
         public Integer liveCapacity;
         public String liveUpdatedAt;
+        public String liveStatus;       // 기사 보고 상태 (RUNNING / COMPLETED …)
     }
 
     public static class ScheduleTrip {
@@ -58,6 +61,7 @@ public class ScheduleDAO {
         public boolean allowStudentHall;
         public int busCount;
         public String note;
+        public Integer capacity;     // 기본 담당 차량 좌석 수 합계 (운행 전 "정원 45석" 표시용, 배정 없으면 null)
         public final List<ShuttleDTO.TripStop> stops = new ArrayList<>();
         public final List<Leg> legs = new ArrayList<>();
     }
@@ -189,7 +193,20 @@ public class ScheduleDAO {
                 }
             }
 
-            // 5) 경유지 포함 방향별 구간
+            // 5) 기본 담당 차량 좌석 수 (운행 전에도 정원을 보여 주기 위해)
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT db.dispatch_id, SUM(b.capacity) FROM dispatch_bus db JOIN bus b ON db.bus_id = b.bus_id " +
+                    "JOIN dispatch d ON db.dispatch_id = d.dispatch_id WHERE d.route_id = ? GROUP BY db.dispatch_id")) {
+                ps.setInt(1, routeId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ScheduleTrip t = byId.get(rs.getInt(1));
+                        if (t != null) t.capacity = rs.getInt(2);
+                    }
+                }
+            }
+
+            // 6) 경유지 포함 방향별 구간
             Set<String> stationNames = new LinkedHashSet<>();
             try (PreparedStatement ps = conn.prepareStatement("SELECT station_name FROM station");
                  ResultSet rs = ps.executeQuery()) {
@@ -230,6 +247,8 @@ public class ScheduleDAO {
             ls.name = displayName(s.stationName);
             ls.time = "SCHEDULED".equals(s.status) ? s.time : null;
             ls.stop = !"PASS_THROUGH".equals(s.status);
+            ls.minOffset = s.minOffset;
+            ls.maxOffset = s.maxOffset;
             leg.stops.add(ls);
             if (ls.time != null) {
                 if (leg.departure == null) leg.departure = ls.time;
@@ -266,9 +285,12 @@ public class ScheduleDAO {
                     }
                 }
             }
+            // 기사가 [운행 완료]를 누름 → 모든 구간 지나감
+            if ("COMPLETED".equals(latest.status)) current = t.legs.size();
             for (int i = 0; i < t.legs.size(); i++) {
                 Leg leg = t.legs.get(i);
                 leg.liveUpdatedAt = latest.updatedAt;
+                leg.liveStatus = latest.status;
                 if (i < current) {
                     leg.liveStopIndex = leg.stops.size() - 1;
                 } else if (i > current) {

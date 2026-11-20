@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -56,6 +57,8 @@ public class DriverActivity extends AppCompatActivity {
         final List<String> times = new ArrayList<>();     // 예정 시각 HH:mm (없으면 null)
         int passengers;                                  // 마지막으로 저장된 값
         int stopIndex;
+        int turnaroundIndex = -1;                        // 회차 지점 (하교 손님이 모두 내리는 곳), 없으면 -1
+        boolean completed;                               // [운행 완료]로 저장됨
 
         String key() {
             return dispatchId + "-" + vehicleSeq;
@@ -73,6 +76,8 @@ public class DriverActivity extends AppCompatActivity {
     private View prevStopButton;
     private View nextStopButton;
     private TextView updatedAtView;
+    private Button stopActionButton;      // 회차 지점 [모두 하차] / 종점 [운행 완료]
+    private TextView statusBadge;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Trip> trips = new ArrayList<>();
@@ -173,6 +178,8 @@ public class DriverActivity extends AppCompatActivity {
         prevStopButton = findViewById(R.id.driver_prev_stop);
         nextStopButton = findViewById(R.id.driver_next_stop_button);
         updatedAtView = findViewById(R.id.driver_updated_at);
+        stopActionButton = findViewById(R.id.driver_stop_action);
+        statusBadge = findViewById(R.id.driver_status_badge);
     }
 
     private void setupTripSpinner() {
@@ -290,6 +297,7 @@ public class DriverActivity extends AppCompatActivity {
                 for (int s = 0; s < path.length(); s++) {
                     JSONObject po = path.optJSONObject(s);
                     if (po == null) continue;
+                    if (po.optBoolean("turnaround", false)) t.turnaroundIndex = t.stops.size();
                     t.stops.add(po.optString("station"));
                     t.waypoint.add(!po.optBoolean("stop", true));
                     t.times.add(po.isNull("time") ? null : po.optString("time", null));
@@ -309,6 +317,7 @@ public class DriverActivity extends AppCompatActivity {
                 t.passengers = Math.min(last.optInt("passengers", 0), capacity);
                 int idx = last.isNull("station") ? -1 : t.stops.indexOf(last.optString("station"));
                 t.stopIndex = Math.max(0, idx);
+                t.completed = "COMPLETED".equals(last.optString("status"));
             }
             trips.add(t);
         }
@@ -398,7 +407,7 @@ public class DriverActivity extends AppCompatActivity {
         final String station = trip.stops.isEmpty() ? null : trip.stops.get(stopIndex);
         pendingReport = () -> {
             pendingReport = null;
-            sendReport(trip, passengers, station);
+            sendReport(trip, passengers, station, null);
         };
         updatedAtView.setText(R.string.driver_saving);
         handler.postDelayed(pendingReport, REPORT_DELAY_MS);
@@ -414,15 +423,18 @@ public class DriverActivity extends AppCompatActivity {
         }
     }
 
-    private void sendReport(Trip trip, int passengers, String station) {
+    /** status: null 이면 운행 중(RUNNING), "COMPLETED" 는 [운행 완료] */
+    private void sendReport(Trip trip, int passengers, String station, String status) {
         JSONObject data = new JSONObject();
         try {
             data.put("dispatchId", trip.dispatchId);
             data.put("vehicleSeq", trip.vehicleSeq);
             data.put("passengers", passengers);
             if (station != null) data.put("station", station);
+            if (status != null) data.put("status", status);
         } catch (JSONException ignored) {
         }
+        trip.completed = "COMPLETED".equals(status);
         ShuttleClient.getInstance().request("REPORT_STATUS", data, new ShuttleClient.Callback() {
             @Override
             public void onSuccess(JSONObject res) {
@@ -591,6 +603,62 @@ public class DriverActivity extends AppCompatActivity {
 
         prevStopButton.setEnabled(stopIndex > 0);
         nextStopButton.setEnabled(!isLast);
+        showStopAction(isLast);
+    }
+
+    /** 회차 지점에서는 [모두 하차], 종점에서는 [운행 완료 → 다음 운행] */
+    private void showStopAction(boolean isLast) {
+        if (isLast) {
+            Trip next = nextTrip();
+            stopActionButton.setText(next == null ? getString(R.string.driver_complete_last)
+                    : getString(R.string.driver_complete_next, next.label));
+            stopActionButton.setOnClickListener(v -> completeTrip());
+            stopActionButton.setVisibility(View.VISIBLE);
+        } else if (current != null && stopIndex == current.turnaroundIndex) {
+            stopActionButton.setText(R.string.driver_all_off);
+            stopActionButton.setOnClickListener(v -> allOff());
+            stopActionButton.setVisibility(View.VISIBLE);
+        } else {
+            stopActionButton.setVisibility(View.GONE);
+        }
+    }
+
+    private Trip nextTrip() {
+        int idx = current == null ? -1 : trips.indexOf(current);
+        return idx >= 0 && idx + 1 < trips.size() ? trips.get(idx + 1) : null;
+    }
+
+    /** 회차 지점: 하교 손님이 모두 내림 → 탑승 인원 0 */
+    private void allOff() {
+        commitInput();
+        releaseFocus();
+        if (current == null) return;
+        passengerCount = 0;
+        render();
+        scheduleReport();
+        Toast.makeText(this, R.string.driver_all_off_done, Toast.LENGTH_SHORT).show();
+    }
+
+    /** 종점: 인원 0 + 운행 완료로 저장하고 다음 운행으로 넘어감 (학생 화면에는 "운행 종료"로 표시) */
+    private void completeTrip() {
+        commitInput();
+        releaseFocus();
+        if (current == null) return;
+        if (pendingReport != null) {
+            handler.removeCallbacks(pendingReport);
+            pendingReport = null;
+        }
+        Trip done = current;
+        passengerCount = 0;
+        sendReport(done, 0, done.stops.isEmpty() ? null : done.stops.get(stopIndex), "COMPLETED");
+        Trip next = nextTrip();
+        if (next != null) {
+            Toast.makeText(this, R.string.driver_completed_toast, Toast.LENGTH_SHORT).show();
+            selectTrip(next);
+        } else {
+            Toast.makeText(this, R.string.driver_all_done_today, Toast.LENGTH_LONG).show();
+            render();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -641,6 +709,8 @@ public class DriverActivity extends AppCompatActivity {
         }
         showSeatInfo(passengerCount);
         showStopInfo();
+        statusBadge.setText(current != null && current.completed
+                ? R.string.driver_status_completed : R.string.driver_status_running);
     }
 
     /** 입력창에서 키패드가 다시 뜨지 않음 */

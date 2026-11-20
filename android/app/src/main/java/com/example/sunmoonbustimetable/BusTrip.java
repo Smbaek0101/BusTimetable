@@ -9,18 +9,38 @@ final class BusTrip {
     // 회차 키 형식: "weekday-3-in", "6-1-out" → 순번 3, in = 등교(캠퍼스 도착), out = 하교(캠퍼스 출발)
     private static final Pattern KEY_PATTERN = Pattern.compile("-(\\d+)-(in|out)$");
 
+    /** 기사 보고 기준 이 구간의 상태 (보고가 없거나 오래되면 NONE) */
+    enum Live {
+        NONE,       // 보고 없음 (운행 전이거나 기사 앱 미사용)
+        WAITING,    // 버스가 아직 이 구간 출발지에 오지 않음 (앞 구간 운행 중) → 늦어도 아직 탈 수 있음
+        RUNNING,    // 이 구간을 달리는 중 (recentStopIndex = 최근 도착 정거장)
+        DONE        // 이 구간 운행 끝 (종점 도착 또는 운행 완료)
+    }
+
     final String id;
     final long departureAt;
     final List<String> stops;
     final String vehicleName;
-    final Integer capacity;
+    final Integer capacity;          // 기사 보고 차량 정원 (이 구간을 달리는 중일 때만)
     final Integer passengerCount;
     final int recentStopIndex;
     final int turn;              // 시간표 순번 (알 수 없으면 Integer.MAX_VALUE → 정렬 시 맨 뒤)
     final boolean toCampus;      // true = 등교, false = 하교
 
+    // 서버 시간표에서만 채움 (예비 시간표는 null / NONE)
+    final List<String> stopTimes;    // 정류장별 예정 시각 문구 (예: "08:30", "08:20~08:25 예상")
+    final Integer plannedCapacity;   // 기본 담당 차량 정원 (운행 전 표시용)
+    final Live live;
+
     BusTrip(String id, long departureAt, List<String> stops, String vehicleName,
             Integer capacity, Integer passengerCount, int recentStopIndex) {
+        this(id, departureAt, stops, vehicleName, capacity, passengerCount, recentStopIndex,
+                null, null, Live.NONE);
+    }
+
+    BusTrip(String id, long departureAt, List<String> stops, String vehicleName,
+            Integer capacity, Integer passengerCount, int recentStopIndex,
+            List<String> stopTimes, Integer plannedCapacity, Live live) {
         this.id = id;
         this.departureAt = departureAt;
         this.stops = Collections.unmodifiableList(stops);
@@ -29,6 +49,9 @@ final class BusTrip {
         this.passengerCount = passengerCount;
         this.recentStopIndex = recentStopIndex >= 0 && recentStopIndex < stops.size()
                 ? recentStopIndex : -1;
+        this.stopTimes = stopTimes == null ? null : Collections.unmodifiableList(stopTimes);
+        this.plannedCapacity = plannedCapacity;
+        this.live = live == null ? Live.NONE : live;
 
         Matcher m = KEY_PATTERN.matcher(id);
         if (m.find()) {
@@ -54,5 +77,19 @@ final class BusTrip {
             return null;
         }
         return Math.max(0, capacity - passengerCount);
+    }
+
+    /**
+     * 출발지에서 아직 탈 수 있는 버스인지: 예정 시각 전이거나,
+     * 예정 시각이 지났어도 기사 보고상 버스가 아직 출발지에 오지 않았거나(지연) 출발지에 서 있음.
+     */
+    boolean isStillComing(long now) {
+        if (departureAt >= now) return true;
+        return live == Live.WAITING || (live == Live.RUNNING && recentStopIndex == 0);
+    }
+
+    /** 예정 시각은 지났지만 아직 출발지를 떠나지 않은 버스 */
+    boolean isDelayed(long now) {
+        return departureAt < now && isStillComing(now);
     }
 }

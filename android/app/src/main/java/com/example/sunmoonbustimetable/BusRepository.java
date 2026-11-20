@@ -121,21 +121,82 @@ final class BusRepository {
                 String key = prefix + "-" + t.getInt("turn") + "-"
                         + ("TO_CAMPUS".equals(leg.getString("direction")) ? "in" : "out");
                 long departureAt = dateFormat("yyyy-MM-dd HH:mm").parse(dateKey + " " + leg.getString("departure")).getTime();
+
                 // 오늘 기사 보고로 만든 실시간 정보: 최근 도착 정거장, 이 구간을 달리는 중이면 인원·정원
                 JSONObject live = leg.optJSONObject("live");
                 Integer capacity = null, passengers = null;
                 int recentStop = -1;
+                BusTrip.Live state = BusTrip.Live.NONE;
                 if (live != null) {
                     recentStop = live.optInt("stopIndex", -1);
                     if (!live.isNull("capacity")) capacity = live.getInt("capacity");
                     if (!live.isNull("passengers")) passengers = live.getInt("passengers");
+                    state = liveState(live, recentStop, stops.size());
                 }
+                Integer planned = t.isNull("capacity") ? null : t.optInt("capacity");
                 trips.add(new BusTrip(dateKey + "/" + route.key + "/" + key, departureAt, stops, "",
-                        capacity, passengers, recentStop));
+                        capacity, passengers, recentStop, stopTimeLabels(legStops), planned, state));
             }
         }
         trips.sort(Comparator.comparingLong(trip -> trip.departureAt));
         return trips;
+    }
+
+    /** 기사 보고가 이 시간 안에 있어야 "지금 운행 중/오는 중"으로 본다 (그보다 오래되면 보고를 안 하는 것으로 봄) */
+    private static final long LIVE_FRESH_MILLIS = 60 * 60_000L;
+
+    private static BusTrip.Live liveState(JSONObject live, int stopIndex, int stopCount) {
+        if ("COMPLETED".equals(live.optString("status")) || stopIndex >= stopCount - 1) return BusTrip.Live.DONE;
+        try {
+            long updated = dateFormat("yyyy-MM-dd HH:mm:ss").parse(live.optString("updatedAt")).getTime();
+            if (System.currentTimeMillis() - updated > LIVE_FRESH_MILLIS) return BusTrip.Live.NONE;
+        } catch (ParseException e) {
+            return BusTrip.Live.NONE;
+        }
+        return stopIndex < 0 ? BusTrip.Live.WAITING : BusTrip.Live.RUNNING;
+    }
+
+    /**
+     * 정류장별 예정 시각 문구.
+     * 정시: "08:30 출발" / "08:30" / "09:00 도착", 탄력(5~10분): 앞 정시 기준 "08:35~08:40 예상",
+     * 경유(시각 없음): 앞뒤 시각 사이 "08:40~09:00 사이 경유". 알 수 없으면 null.
+     */
+    static List<String> stopTimeLabels(JSONArray legStops) throws JSONException {
+        int n = legStops.length();
+        List<String> labels = new ArrayList<>();
+        Integer lastExact = null;      // 마지막 정시 (분)
+        Integer low = null;            // 지금까지 알 수 있는 가장 이른 통과 시각 (분)
+        for (int k = 0; k < n; k++) {
+            JSONObject s = legStops.getJSONObject(k);
+            String time = s.optString("time", null);
+            if (time != null && !time.isEmpty()) {
+                int m = toMinutes(time);
+                lastExact = m;
+                low = m;
+                labels.add(k == 0 ? time + " 출발" : k == n - 1 ? time + " 도착" : time);
+            } else if (s.has("offsetMin") && lastExact != null) {
+                int a = lastExact + s.getInt("offsetMin"), b = lastExact + s.getInt("offsetMax");
+                low = a;
+                labels.add(hhmm(a) + "~" + hhmm(b) + " 예상");
+            } else {
+                Integer next = null;
+                for (int j = k + 1; j < n && next == null; j++) {
+                    String nt = legStops.getJSONObject(j).optString("time", null);
+                    if (nt != null && !nt.isEmpty()) next = toMinutes(nt);
+                }
+                labels.add(low != null && next != null ? hhmm(low) + "~" + hhmm(next) + " 사이 경유" : null);
+            }
+        }
+        return labels;
+    }
+
+    private static int toMinutes(String hhmm) {
+        return Integer.parseInt(hhmm.substring(0, 2)) * 60 + Integer.parseInt(hhmm.substring(3, 5));
+    }
+
+    private static String hhmm(int minutes) {
+        int m = ((minutes % 1440) + 1440) % 1440;
+        return String.format(Locale.KOREA, "%02d:%02d", m / 60, m % 60);
     }
 
     /** 관리자가 시간표를 바꿨을 때(SCHEDULE_UPDATED) 노선 이름 목록도 다시 받도록 */

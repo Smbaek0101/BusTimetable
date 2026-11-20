@@ -133,11 +133,22 @@ public class BusDetailActivity extends AppCompatActivity {
                 getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
         setText(R.id.bus_detail_departure_time,
                 getString(R.string.bus_planned_departure, timeFormat.format(new Date(trip.departureAt))));
-        setText(R.id.bus_detail_vehicle_name, trip.vehicleName.isEmpty()
-                ? getText(R.string.bus_vehicle_unknown) : trip.vehicleName);
+        // 차량 정보는 보내지 않으므로(학생에게 차량번호 비공개) 비어 있으면 숨김
+        TextView vehicle = findViewById(R.id.bus_detail_vehicle_name);
+        vehicle.setVisibility(trip.vehicleName.isEmpty() ? View.GONE : View.VISIBLE);
+        vehicle.setText(trip.vehicleName);
         Integer seats = trip.remainingSeats();
-        setText(R.id.bus_detail_remaining_seats, seats == null ? getText(R.string.bus_seats_unknown)
-                : seats == 0 ? getText(R.string.bus_full) : getString(R.string.bus_remaining_seats, seats));
+        CharSequence seatText;
+        if (seats != null) {
+            seatText = seats == 0 ? getText(R.string.bus_full) : getString(R.string.bus_remaining_seats, seats);
+        } else if (trip.live == BusTrip.Live.DONE) {
+            seatText = getText(R.string.bus_trip_done);
+        } else if (trip.plannedCapacity != null && trip.plannedCapacity > 0) {
+            seatText = getString(R.string.bus_detail_before_departure, trip.plannedCapacity);
+        } else {
+            seatText = getText(R.string.bus_seats_unknown);
+        }
+        setText(R.id.bus_detail_remaining_seats, seatText);
         TextView occupancy = findViewById(R.id.bus_detail_passenger_count);
         occupancy.setVisibility(seats == null ? View.GONE : View.VISIBLE);
         if (seats != null) {
@@ -146,7 +157,9 @@ public class BusDetailActivity extends AppCompatActivity {
     }
 
     private void showStops(BusTrip trip) {
-        showStopStatus(trip.recentStopIndex < 0 ? R.string.bus_arrival_unknown : 0);
+        boolean delayed = trip.isDelayed(System.currentTimeMillis()) && trip.live == BusTrip.Live.WAITING;
+        showStopStatus(delayed ? R.string.bus_detail_delayed
+                : trip.recentStopIndex < 0 ? R.string.bus_arrival_unknown : 0);
         for (int index = 0; index < trip.stops.size(); index++) {
             stopList.addView(createStopRow(trip, index));
         }
@@ -156,6 +169,11 @@ public class BusDetailActivity extends AppCompatActivity {
         View row = LayoutInflater.from(this).inflate(R.layout.item_bus_stop, stopList, false);
         TextView name = row.findViewById(R.id.bus_stop_name);
         name.setText(trip.stops.get(index));
+        // 정류장별 예정 시각 (서버 시간표일 때만)
+        String time = trip.stopTimes == null ? null : trip.stopTimes.get(index);
+        TextView timeText = row.findViewById(R.id.bus_stop_time);
+        timeText.setVisibility(time == null ? View.GONE : View.VISIBLE);
+        timeText.setText(time);
         row.findViewById(R.id.bus_stop_line_before)
                 .setVisibility(index == 0 ? View.INVISIBLE : View.VISIBLE);
         row.findViewById(R.id.bus_stop_line_after)

@@ -189,8 +189,12 @@ final class HomeEvent {
         menu.show();
     }
 
+    // 지나간 운행은 접어 두고 "지난 운행 N건 보기"로 펼침 (노선을 바꾸면 다시 접힘)
+    private boolean showPastTrips;
+
     private void showRoute(BusRoute route) {
         selectedRoute = route;
+        showPastTrips = false;
         routeButton.setText(route.labelId);
         loadedTrips = null;
         updateNextBus(null, 0);
@@ -239,15 +243,39 @@ final class HomeEvent {
         else showTimetableStatus(trips.isEmpty() ? R.string.bus_no_trips_filtered : 0);
 
         timetable.removeAllViews();
+        int pastCount = 0;
         for (BusTrip trip : trips) {
+            if (!trip.isStillComing(now)) pastCount++;
+        }
+        if (pastCount > 0) timetable.addView(createPastToggle(pastCount));
+        for (BusTrip trip : trips) {
+            if (!showPastTrips && !trip.isStillComing(now)) continue;
             timetable.addView(createTripRow(trip, trip == nextBus, now));
         }
     }
 
+    /** 목록 맨 위 "지난 운행 12건 보기 ▼ / 지난 운행 접기 ▲" */
+    private View createPastToggle(int count) {
+        TextView toggle = new TextView(context);
+        toggle.setText(showPastTrips ? context.getString(R.string.bus_past_hide)
+                : context.getString(R.string.bus_past_show, count));
+        toggle.setTextColor(context.getColor(R.color.tab_selected));
+        toggle.setTextSize(14);
+        toggle.setGravity(android.view.Gravity.CENTER);
+        int pad = (int) (12 * context.getResources().getDisplayMetrics().density);
+        toggle.setPadding(pad, pad, pad, pad);
+        toggle.setOnClickListener(view -> {
+            showPastTrips = !showPastTrips;
+            renderTrips();
+        });
+        return toggle;
+    }
+
+    /** 다음 버스: 아직 탈 수 있는 운행 중 가장 이른 것 (예정 시각이 지났어도 기사 보고상 아직 오는 중이면 포함) */
     private BusTrip findNextBus(List<BusTrip> trips, long now) {
         BusTrip next = null;
         for (BusTrip trip : trips) {
-            if (trip.departureAt >= now && (next == null || trip.departureAt < next.departureAt)) next = trip;
+            if (trip.isStillComing(now) && (next == null || trip.departureAt < next.departureAt)) next = trip;
         }
         return next;
     }
@@ -261,10 +289,16 @@ final class HomeEvent {
                 context.getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
         setText(R.id.bus_home_departure_time, trip == null ? null : formatTime(trip));
         setText(R.id.bus_home_countdown, trip == null ? null : departureCountdown(trip, now));
-        setText(R.id.bus_home_remaining_seats, trip == null ? null : seatText(trip));
-        Integer capacity = trip == null ? null : trip.capacity;
-        setText(R.id.bus_home_capacity, capacity == null || capacity <= 0 ? null
-                : context.getString(R.string.bus_total_seats, capacity));
+        setText(R.id.bus_home_remaining_seats, trip == null ? null : seatText(trip, true));
+        // 운행 중이면 "/ 45석"(남은 좌석 옆), 운행 전이면 "정원 45석"
+        String capacityText = null;
+        if (trip != null && trip.capacity != null && trip.capacity > 0) {
+            capacityText = context.getString(R.string.bus_total_seats, trip.capacity);
+        } else if (trip != null && trip.remainingSeats() == null && trip.live != BusTrip.Live.DONE
+                && trip.plannedCapacity != null && trip.plannedCapacity > 0) {
+            capacityText = context.getString(R.string.bus_planned_capacity, trip.plannedCapacity);
+        }
+        setText(R.id.bus_home_capacity, capacityText);
         updateSeatProgress(trip);
     }
 
@@ -286,9 +320,10 @@ final class HomeEvent {
         ((TextView) row.findViewById(R.id.bus_trip_direction)).setText(trip.turn == Integer.MAX_VALUE ? route
                 : context.getString(R.string.bus_trip_turn, trip.turn) + " · " + route);
         TextView seats = row.findViewById(R.id.bus_trip_remaining_seats);
-        seats.setText(seatText(trip));
+        seats.setText(trip.isDelayed(now) ? context.getString(trip.live == BusTrip.Live.WAITING
+                ? R.string.bus_delayed_coming : R.string.bus_at_origin) : seatText(trip, false));
         if (isNext) row.setBackgroundResource(R.drawable.bus_stop_recent_background);
-        if (trip.departureAt < now) row.setAlpha(0.58f);
+        if (!trip.isStillComing(now)) row.setAlpha(0.58f);
         row.setOnClickListener(view -> openTrip(trip));
         row.setFocusable(true);
         return row;
@@ -299,14 +334,26 @@ final class HomeEvent {
     }
 
     private String departureCountdown(BusTrip trip, long now) {
+        // 예정 시각이 지났지만 기사 보고상 아직 출발지를 떠나지 않은 버스
+        if (trip.isDelayed(now)) {
+            return context.getString(trip.live == BusTrip.Live.WAITING ? R.string.bus_delayed_countdown : R.string.bus_at_origin_now);
+        }
         long remaining = trip.departureAt - now;
         if (remaining <= 0) return context.getString(R.string.bus_departing_now);
         return context.getString(R.string.bus_departure_minutes, (remaining + 59_999) / 60_000);
     }
 
-    private String seatText(BusTrip trip) {
+    /** 남은 좌석. 기사 보고가 없으면 운행 전 정원, 운행이 끝났으면 "운행 종료" */
+    private String seatText(BusTrip trip, boolean card) {
         Integer seats = trip.remainingSeats();
-        if (seats == null) return context.getString(R.string.bus_seats_unknown);
+        if (seats == null) {
+            if (trip.live == BusTrip.Live.DONE) return context.getString(R.string.bus_trip_done);
+            if (trip.plannedCapacity != null && trip.plannedCapacity > 0) {
+                return card ? context.getString(R.string.bus_before_departure)
+                        : context.getString(R.string.bus_planned_capacity, trip.plannedCapacity);
+            }
+            return context.getString(R.string.bus_seats_unknown);
+        }
         return seats == 0 ? context.getString(R.string.bus_full)
                 : context.getString(R.string.bus_seats_count, seats);
     }

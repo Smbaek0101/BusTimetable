@@ -165,6 +165,24 @@ public class DriverTripDAO {
      *  - 하교 전용: 하교 경로 전체
      */
     public List<ShuttleDTO.TripStop> selectPathStops(int dispatchId) throws SQLException {
+        return selectPathStopsInternal(dispatchId);
+    }
+
+    /** 회차가 속한 노선의 회차 지점(하교 종점이자 등교 출발지) 정거장 이름. 없으면 null */
+    public String selectTurnaroundStation(int dispatchId) throws SQLException {
+        String sql = "SELECT s.station_name FROM dispatch d " +
+                "JOIN route_station rs ON rs.route_id = d.route_id AND rs.direction = 'TURNAROUND' " +
+                "JOIN station s ON rs.station_id = s.station_id WHERE d.dispatch_id = ? LIMIT 1";
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, dispatchId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    private List<ShuttleDTO.TripStop> selectPathStopsInternal(int dispatchId) throws SQLException {
         String sql = "SELECT d.direction_type, r.from_campus_path, r.to_campus_path " +
                 "FROM dispatch d JOIN route r ON d.route_id = r.route_id WHERE d.dispatch_id = ?";
         String direction = null, fromPath = null, toPath = null;

@@ -249,12 +249,21 @@ public class RequestRouter {
             o.add("stops", stops);
 
             // 경유지까지 포함한 운행 순서 (기사 앱의 이전/다음 정거장). stop=false 는 정차하지 않고 지나가는 경유지
+            // turnaround=true: 회차 지점 (하교 손님이 모두 내리는 곳 → 기사 앱 [모두 하차] 버튼)
             JsonArray path = new JsonArray();
-            for (ShuttleDTO.TripStop s : service.getTripPathStops(t.dispatchId)) {
+            List<ShuttleDTO.TripStop> pathStops = service.getTripPathStops(t.dispatchId);
+            String turnaround = service.getTurnaroundStation(t.dispatchId);
+            boolean turnaroundMarked = false;
+            for (int i = 0; i < pathStops.size(); i++) {
+                ShuttleDTO.TripStop s = pathStops.get(i);
                 JsonObject po = new JsonObject();
                 po.addProperty("station", s.stationName);
                 po.addProperty("stop", !"PASS_THROUGH".equals(s.status));
                 if (s.time != null) po.addProperty("time", s.time);
+                if (!turnaroundMarked && i > 0 && i < pathStops.size() - 1 && s.stationName.equals(turnaround)) {
+                    po.addProperty("turnaround", true);
+                    turnaroundMarked = true;
+                }
                 path.add(po);
             }
             o.add("pathStops", path);
@@ -417,6 +426,7 @@ public class RequestRouter {
             o.addProperty("busCount", t.busCount);
             if (t.note != null) o.addProperty("note", t.note);
             else o.add("note", JsonNull.INSTANCE);
+            if (t.capacity != null) o.addProperty("capacity", t.capacity);   // 기본 담당 차량 좌석 수 (운행 전 표시용)
 
             JsonArray stops = new JsonArray();
             for (ShuttleDTO.TripStop s : t.stops) {
@@ -443,6 +453,10 @@ public class RequestRouter {
                     so.addProperty("name", s.name);
                     so.addProperty("stop", s.stop);
                     if (s.time != null) so.addProperty("time", s.time);
+                    if (s.minOffset != null && s.maxOffset != null) {
+                        so.addProperty("offsetMin", s.minOffset);
+                        so.addProperty("offsetMax", s.maxOffset);
+                    }
                     ls.add(so);
                 }
                 lo.add("stops", ls);
@@ -457,6 +471,7 @@ public class RequestRouter {
                     if (l.liveCapacity != null) live.addProperty("capacity", l.liveCapacity);
                     else live.add("capacity", JsonNull.INSTANCE);
                     live.addProperty("updatedAt", l.liveUpdatedAt);
+                    live.addProperty("status", l.liveStatus);
                     lo.add("live", live);
                 }
                 legs.add(lo);

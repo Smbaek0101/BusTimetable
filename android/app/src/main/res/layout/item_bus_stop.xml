@@ -57,15 +57,31 @@
             android:visibility="invisible" />
     </FrameLayout>
 
-    <TextView
+    <!-- 정류장 이름 + 예정 시각 (예: "08:30 출발", "08:20~08:25 예상") -->
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:textSize="15sp"
-        android:textColor="#202A3A"
         android:layout_weight="1"
-        android:id="@+id/bus_stop_name"
         android:layout_marginStart="6dp"
-        android:textStyle="bold" />
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="15sp"
+            android:textColor="#202A3A"
+            android:id="@+id/bus_stop_name"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="#6B7689"
+            android:id="@+id/bus_stop_time"
+            android:layout_marginTop="1dp"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:layout_width="wrap_content"

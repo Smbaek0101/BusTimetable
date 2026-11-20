@@ -175,4 +175,24 @@
     <string name="server_address_default">기본값(%1$s)</string>
     <string name="server_address_invalid">IP 주소 형식이 아닙니다 (예: 192.168.0.11)</string>
     <string name="server_address_saved">서버 주소: %1$s:%2$d</string>
+    <!-- 사용성 개선 (지난 운행 접기, 지연 버스, 운행 전 정원, 정류장 시각) -->
+    <string name="bus_past_show">지난 운행 %1$d건 보기 ▼</string>
+    <string name="bus_past_hide">지난 운행 접기 ▲</string>
+    <string name="bus_delayed_coming">지연 · 오는 중</string>
+    <string name="bus_at_origin">정류장 도착</string>
+    <string name="bus_delayed_countdown">예정보다 늦어지고 있어요 · 아직 출발 전</string>
+    <string name="bus_at_origin_now">지금 출발 정류장에 있어요</string>
+    <string name="bus_trip_done">운행 종료</string>
+    <string name="bus_before_departure">운행 전</string>
+    <string name="bus_planned_capacity">정원 %1$d석</string>
+    <string name="bus_detail_before_departure">운행 전 · 정원 %1$d석</string>
+    <string name="bus_detail_delayed">지연 · 버스가 아직 출발 정류장에 오지 않았어요</string>
+    <!-- 기사: 회차 지점 / 종점 -->
+    <string name="driver_all_off">모두 하차 (탑승 인원 0명으로)</string>
+    <string name="driver_all_off_done">탑승 인원을 0명으로 바꿨습니다</string>
+    <string name="driver_complete_next">운행 완료 → 다음 운행 (%1$s)</string>
+    <string name="driver_complete_last">운행 완료 (오늘 마지막 운행)</string>
+    <string name="driver_completed_toast">운행 완료로 저장했습니다</string>
+    <string name="driver_all_done_today">오늘 맡은 운행을 모두 마쳤습니다. 수고하셨습니다!</string>
+    <string name="driver_status_completed">운행 완료</string>
 </resources>

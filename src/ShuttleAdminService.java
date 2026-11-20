@@ -248,6 +248,10 @@ public class ShuttleAdminService {
         return tripDao.selectPathStops(dispatchId);
     }
 
+    public String getTurnaroundStation(int dispatchId) throws SQLException {
+        return tripDao.selectTurnaroundStation(dispatchId);
+    }
+
     public Map<String, ShuttleDTO.OperationReport> getReports(LocalDate date) throws SQLException {
         return tripDao.selectReports(date);
     }

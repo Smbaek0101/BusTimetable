@@ -94,6 +94,7 @@
                     app:strokeWidth="0dp">
 
                     <TextView
+                        android:id="@+id/driver_status_badge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif"
@@ -421,6 +422,25 @@
                     app:backgroundTint="@color/driver_next_stop_bg"
                     app:cornerRadius="14dp" />
             </LinearLayout>
+
+            <!-- 회차 지점: [모두 하차 (0명)] / 종점: [운행 완료 → 다음 운행] (그 외 정거장에서는 숨김) -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/driver_stop_action"
+                style="@style/Widget.Material3.Button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:fontFamily="sans-serif"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="52dp"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:backgroundTint="#123E85"
+                app:cornerRadius="14dp" />
         </LinearLayout>
 
         <!-- ===== 분실물 등록 (→ 분실물 등록 화면) ===== -->
