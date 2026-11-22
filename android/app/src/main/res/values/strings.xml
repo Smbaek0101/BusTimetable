@@ -197,4 +197,7 @@
     <string name="driver_completed_toast">운행 완료로 저장했습니다</string>
     <string name="driver_all_done_today">오늘 맡은 운행을 모두 마쳤습니다. 수고하셨습니다!</string>
     <string name="driver_status_completed">운행 완료</string>
+    <!-- 끊긴 동안 못 보낸 기사 보고 -->
+    <string name="driver_report_pending">연결이 끊겨 아직 저장하지 못했습니다 · 다시 연결되면 자동으로 보냅니다</string>
+    <string name="driver_report_resent">다시 연결되어 저장했습니다 (서버 저장 시각 %1$s)</string>
 </resources>

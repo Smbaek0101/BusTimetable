@@ -42,6 +42,14 @@ public final class ShuttleClient {
     public static final String ERR_NETWORK = "NETWORK_ERROR";
     public static final String ERR_TIMEOUT = "TIMEOUT";
 
+    /**
+     * 앱 안에서만 쓰는 이벤트 (서버가 보내는 이벤트 아님): 연결이 끊겨 못 보낸 기사 보고를
+     * 다시 연결된 뒤 자동으로 보냈음. data = REPORT_STATUS 응답
+     */
+    public static final String EVT_REPORT_RESENT = "LOCAL_REPORT_RESENT";
+    /** 못 보낸 보고를 다시 보내 보는 간격 (연결은 살아 있는데 응답만 늦었던 경우) */
+    private static final long REPORT_RETRY_MS = 5_000;
+
     public interface Callback {
         void onSuccess(JSONObject data);
 
@@ -87,6 +95,12 @@ public final class ShuttleClient {
     private ScheduledFuture<?> pingTask;
     private ScheduledFuture<?> reconnectTask;
     private int reconnectDelaySec = 1;
+
+    // 연결이 끊겨 못 보낸 기사 보고(REPORT_STATUS) 중 가장 최근 것. 다시 접속(재로그인)되면 자동으로 보냄.
+    // 보고는 "지금 상태"를 덮어쓰는 것이라 마지막 1건만 보내면 되고, 그 뒤 새 보고를 보냈으면 버림(번호로 비교)
+    private volatile JSONObject unsentReport;
+    private volatile int unsentReportSeq;
+    private final AtomicInteger latestReportSeq = new AtomicInteger();
 
     // 자동 재로그인용 (로그아웃하거나 강제 로그아웃되면 지움)
     private volatile String savedDriverId;
@@ -162,18 +176,93 @@ public final class ShuttleClient {
 
     /** 요청 1건. 연결이 없으면 접속 + HELLO 를 먼저 한다 */
     public void request(String cmd, JSONObject data, Callback callback) {
+        if ("REPORT_STATUS".equals(cmd)) callback = trackReport(data, callback);
+        final Callback cb = callback;
         io.execute(() -> {
             try {
                 ensureConnected();
             } catch (IOException e) {
                 Log.w(TAG, "connect failed: " + ServerConfig.getHost() + ":" + ServerConfig.PORT + " - " + e);
-                deliverError(callback, ERR_NETWORK, "서버에 연결할 수 없습니다. (" + ServerConfig.getHost() + ":" + ServerConfig.PORT + ")");
+                deliverError(cb, ERR_NETWORK, "서버에 연결할 수 없습니다. (" + ServerConfig.getHost() + ":" + ServerConfig.PORT + ")");
                 return;
             } catch (ServerError e) {
-                deliverError(callback, e.code, e.getMessage());
+                deliverError(cb, e.code, e.getMessage());
                 return;
             }
-            send(connection, cmd, data, callback);
+            send(connection, cmd, data, cb);
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // 못 보낸 기사 보고 다시 보내기
+    // ------------------------------------------------------------------
+
+    /** 연결 문제로 실패하면 이 보고를 기억해 두고 다시 연결되면 보냄. 성공하거나 서버가 거절하면 잊음 */
+    private Callback trackReport(JSONObject data, Callback callback) {
+        final int seq = latestReportSeq.incrementAndGet();
+        return new Callback() {
+            @Override
+            public void onSuccess(JSONObject res) {
+                if (seq == latestReportSeq.get()) unsentReport = null;
+                if (callback != null) callback.onSuccess(res);
+            }
+
+            @Override
+            public void onError(String code, String message, String field) {
+                if (seq == latestReportSeq.get()) {
+                    if (ERR_NETWORK.equals(code) || ERR_TIMEOUT.equals(code)) {
+                        unsentReport = data;
+                        unsentReportSeq = seq;
+                        retryUnsentReportLater();
+                    } else {
+                        unsentReport = null;   // 배정이 바뀌었거나 값이 잘못됨 → 다시 보내도 같은 결과
+                    }
+                }
+                if (callback != null) callback.onError(code, message, field);
+            }
+        };
+    }
+
+    /** 끊겼으면 재접속을 예약하고(재접속 성공 시 보냄), 연결이 살아 있으면 잠시 뒤 다시 보냄 */
+    private void retryUnsentReportLater() {
+        io.schedule(() -> {
+            if (unsentReport == null || savedDriverId == null) return;
+            if (connection != null && connection.helloDone) {
+                resendUnsentReport();
+            } else {
+                scheduleReconnect();
+            }
+        }, REPORT_RETRY_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /** io 스레드: 기억해 둔 보고가 아직 가장 최근 것이면 보냄 */
+    private void resendUnsentReport() {
+        final JSONObject data = unsentReport;
+        final int seq = unsentReportSeq;
+        if (data == null || session == null || connection == null || !connection.helloDone) return;
+        if (seq != latestReportSeq.get()) {   // 그사이 새 보고를 보냄 → 옛 값은 버림
+            unsentReport = null;
+            return;
+        }
+        Log.i(TAG, "resend unsent REPORT_STATUS");
+        send(connection, "REPORT_STATUS", data, new Callback() {
+            @Override
+            public void onSuccess(JSONObject res) {
+                if (seq == latestReportSeq.get()) {
+                    unsentReport = null;
+                    for (EventListener l : listeners) l.onEvent(EVT_REPORT_RESENT, res);
+                }
+            }
+
+            @Override
+            public void onError(String code, String message, String field) {
+                if (seq != latestReportSeq.get()) return;
+                if (ERR_NETWORK.equals(code) || ERR_TIMEOUT.equals(code)) {
+                    retryUnsentReportLater();
+                } else {
+                    unsentReport = null;
+                }
+            }
         });
     }
 
@@ -273,6 +362,8 @@ public final class ShuttleClient {
 
         reconnectDelaySec = 1;
         startPing();
+        // 끊긴 동안 못 보낸 기사 보고가 있으면 재로그인 직후 보냄 (지금 처리 중인 요청 다음 순서)
+        if (unsentReport != null && session != null) io.execute(this::resendUnsentReport);
     }
 
     /** io 스레드에서 응답을 기다리는 요청 (HELLO, 재로그인 전용) */
@@ -415,6 +506,7 @@ public final class ShuttleClient {
     }
 
     private void clearSession() {
+        unsentReport = null;   // 로그아웃·강제 로그아웃: 못 보낸 보고도 버림
         session = null;
         savedDriverId = null;
         savedPassword = null;

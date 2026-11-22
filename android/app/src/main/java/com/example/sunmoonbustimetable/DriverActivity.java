@@ -97,6 +97,11 @@ public class DriverActivity extends AppCompatActivity {
             goToLogin();
         } else if ("SERVER_SHUTDOWN".equals(event)) {
             Toast.makeText(this, R.string.driver_server_shutdown, Toast.LENGTH_LONG).show();
+        } else if (ShuttleClient.EVT_REPORT_RESENT.equals(event)) {
+            // 끊긴 동안 못 보낸 인원·정거장을 다시 연결된 뒤 자동으로 저장함
+            String updated = data.optString("updatedAt", "");
+            updatedAtView.setText(getString(R.string.driver_report_resent,
+                    updated.length() >= 19 ? updated.substring(11) : updated));
         } else if ("SCHEDULE_UPDATED".equals(event)) {
             // 관리자가 시간표·배정을 바꿈 → 오늘 맡은 운행 다시 받기 (선택한 운행은 그대로 유지)
             Toast.makeText(this, R.string.driver_schedule_updated, Toast.LENGTH_SHORT).show();
@@ -449,6 +454,11 @@ public class DriverActivity extends AppCompatActivity {
             @Override
             public void onError(String code, String message, String field) {
                 if (isFinishing() || isDestroyed()) return;
+                if (ShuttleClient.ERR_NETWORK.equals(code) || ShuttleClient.ERR_TIMEOUT.equals(code)) {
+                    // 연결 문제: 앱이 기억해 두었다가 다시 연결되면 자동으로 보냄 → 화면 값은 그대로 두고 안내만
+                    updatedAtView.setText(R.string.driver_report_pending);
+                    return;
+                }
                 updatedAtView.setText(getString(R.string.driver_report_failed, message));
                 Toast.makeText(DriverActivity.this, message, Toast.LENGTH_LONG).show();
                 if ("FORBIDDEN".equals(code)) loadTrips();   // 관리자가 배정을 바꾼 경우 → 목록 새로 받기
