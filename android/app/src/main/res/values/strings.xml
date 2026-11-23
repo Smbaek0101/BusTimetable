@@ -209,4 +209,12 @@
     <!-- 출발 후 도착 전 운행 -->
     <string name="bus_running">운행 중</string>
     <string name="bus_detail_running">운행 중 · 정원 %1$d석</string>
+    <!-- 기사가 보고한 탑승 인원 (출발 전 미리 탑승 포함) -->
+    <string name="home_seats_with_boarded">남은 좌석 · %1$d명 탑승</string>
+    <string name="bus_seats_with_boarded">%1$s\n%2$d명 탑승</string>
+    <!-- 시간표를 눌러 메인 카드에 띄운 운행 -->
+    <string name="home_selected_bus">선택한 버스 </string>
+    <string name="home_back_to_next_bus">다음 버스 보기</string>
+    <string name="home_open_detail">눌러서 정류장별 시각 보기 ›</string>
+    <string name="bus_card_on_the_way">운행 중 · %1$s 도착 예정</string>
 </resources>

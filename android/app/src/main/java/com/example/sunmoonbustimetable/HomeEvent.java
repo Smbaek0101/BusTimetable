@@ -191,6 +191,8 @@ final class HomeEvent {
 
     // 지나간 운행은 접어 두고 "지난 운행 N건 보기"로 펼침 (노선을 바꾸면 다시 접힘)
     private boolean showPastTrips;
+    // 시간표에서 눌러 메인 카드에 띄운 운행 (null = 다음 버스). 노선을 바꾸거나 목록에서 사라지면 해제
+    private String pinnedTripId;
 
     private void showRoute(BusRoute route) {
         selectedRoute = route;
@@ -236,8 +238,23 @@ final class HomeEvent {
 
         // 다음 버스는 정렬과 상관없이 "선택한 방향 중 가장 빨리 출발하는 운행"
         BusTrip nextBus = findNextBus(trips, now);
-        updateNextBus(nextBus, now);
-        if (nextBus == null && !trips.isEmpty()) {
+        // 시간표에서 고른 운행이 있으면 메인 카드에 그 운행을 띄움
+        BusTrip pinned = null;
+        for (BusTrip trip : trips) {
+            if (trip.id.equals(pinnedTripId)) pinned = trip;
+        }
+        if (pinned == null || pinned == nextBus) pinnedTripId = null;
+        BusTrip shown = pinnedTripId != null ? pinned : nextBus;
+        updateNextBus(shown, now);
+        setText(R.id.bus_home_card_label, context.getText(pinnedTripId != null
+                ? R.string.home_selected_bus : R.string.home_next_bus));
+        View unpin = screen.findViewById(R.id.bus_home_unpin);
+        unpin.setVisibility(pinnedTripId != null ? View.VISIBLE : View.GONE);
+        unpin.setOnClickListener(view -> {
+            pinnedTripId = null;
+            renderTrips();
+        });
+        if (shown == null && !trips.isEmpty()) {
             setText(R.id.bus_home_countdown, context.getText(R.string.bus_no_departures_left));
         }
 
@@ -252,7 +269,7 @@ final class HomeEvent {
         if (pastCount > 0) timetable.addView(createPastToggle(pastCount));
         for (BusTrip trip : trips) {
             if (!showPastTrips && trip.isFinished(now)) continue;
-            timetable.addView(createTripRow(trip, trip == nextBus, now));
+            timetable.addView(createTripRow(trip, trip == shown, now));
         }
     }
 
@@ -293,7 +310,14 @@ final class HomeEvent {
         setText(R.id.bus_home_countdown, trip == null ? null : departureCountdown(trip, now));
         setOptionalText(R.id.bus_home_live, trip == null ? null : trip.liveText(context));
         setOptionalText(R.id.bus_home_tags, trip == null ? null : trip.tagText());
-        setText(R.id.bus_home_remaining_seats, trip == null ? null : seatText(trip, true));
+        screen.findViewById(R.id.bus_home_detail_hint).setVisibility(trip == null ? View.GONE : View.VISIBLE);
+        // 기사가 보고한 탑승 인원 (출발 전 출발지에서 미리 탄 인원 포함)
+        setText(R.id.bus_home_seat_label, trip != null && trip.remainingSeats() != null
+                ? context.getString(R.string.home_seats_with_boarded, trip.passengerCount)
+                : context.getString(R.string.home_remaining_seats));
+        setText(R.id.bus_home_remaining_seats, trip == null ? null
+                : trip.isOnTheWay(now) && trip.remainingSeats() == null ? context.getString(R.string.bus_running)
+                : seatText(trip, true));
         // 운행 중이면 "/ 45석"(남은 좌석 옆), 운행 전이면 "정원 45석"
         String capacityText = null;
         if (trip != null && trip.capacity != null && trip.capacity > 0) {
@@ -336,12 +360,15 @@ final class HomeEvent {
             seats.setText(trip.live == BusTrip.Live.WAITING ? R.string.bus_delayed_coming : R.string.bus_at_origin);
         } else if (trip.isOnTheWay(now) && trip.remainingSeats() == null) {
             seats.setText(R.string.bus_running);   // 출발 후 도착 전 (기사 보고가 있으면 남은 좌석)
+        } else if (trip.remainingSeats() != null && trip.passengerCount != null) {
+            seats.setText(context.getString(R.string.bus_seats_with_boarded, seatText(trip, false), trip.passengerCount));
         } else {
             seats.setText(seatText(trip, false));
         }
         if (isNext) row.setBackgroundResource(R.drawable.bus_stop_recent_background);
         if (trip.isFinished(now)) row.setAlpha(0.58f);   // 도착까지 끝난 운행만 흐리게 (운행 중인 버스는 또렷하게)
-        row.setOnClickListener(view -> openTrip(trip));
+        // 누르면 메인 카드에 이 운행을 띄움 (카드를 누르면 상세 화면)
+        row.setOnClickListener(view -> pinTrip(trip));
         row.setFocusable(true);
         return row;
     }
@@ -350,7 +377,19 @@ final class HomeEvent {
         return timeFormat.format(new Date(trip.departureAt));
     }
 
+    private void pinTrip(BusTrip trip) {
+        pinnedTripId = trip.id;
+        renderTrips();
+        View scroll = screen.findViewById(R.id.bus_home_scroll);
+        if (scroll instanceof android.widget.ScrollView) ((android.widget.ScrollView) scroll).smoothScrollTo(0, 0);
+    }
+
     private String departureCountdown(BusTrip trip, long now) {
+        // 시간표에서 고른 운행은 이미 출발했거나 끝났을 수 있음
+        if (trip.isFinished(now)) return context.getString(R.string.bus_trip_done);
+        if (trip.isOnTheWay(now)) {
+            return context.getString(R.string.bus_card_on_the_way, timeFormat.format(new Date(trip.arrivalAt)));
+        }
         // 예정 시각이 지났지만 기사 보고상 아직 출발지를 떠나지 않은 버스
         if (trip.isDelayed(now)) {
             return context.getString(trip.live == BusTrip.Live.WAITING ? R.string.bus_delayed_countdown : R.string.bus_at_origin_now);

@@ -62,5 +62,6 @@
         android:textSize="13sp"
         android:textColor="@color/tab_selected"
         android:id="@+id/bus_trip_remaining_seats"
+        android:gravity="end"
         android:textStyle="bold" />
 </LinearLayout>

@@ -8,6 +8,7 @@
     android:orientation="vertical"
     android:background="#F3F5FA">
     <ScrollView
+        android:id="@+id/bus_home_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -76,6 +77,7 @@
                         android:baselineAligned="false">
 
                         <TextView
+                            android:id="@+id/bus_home_card_label"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="sans-serif"
@@ -92,6 +94,18 @@
                             android:fontFamily="sans-serif"
                             android:textColor="#596579"
                             android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/bus_home_unpin"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="8dp"
+                            android:paddingVertical="4dp"
+                            android:text="@string/home_back_to_next_bus"
+                            android:textColor="@color/tab_selected"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
 
                     </LinearLayout>
 
@@ -177,6 +191,7 @@
                         android:gravity="center_vertical"
                         android:baselineAligned="false">
                         <TextView
+                            android:id="@+id/bus_home_seat_label"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:text="@string/home_remaining_seats"
@@ -219,6 +234,17 @@
                         android:progressTint="#123E85"
                         android:progressBackgroundTint="#E1E7F2"
                         android:contentDescription="@string/home_seat_progress_description" />
+
+                    <TextView
+                        android:id="@+id/bus_home_detail_hint"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="end"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/home_open_detail"
+                        android:textColor="#596579"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
                 </LinearLayout>
 
             </FrameLayout>
