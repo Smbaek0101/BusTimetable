@@ -12,6 +12,10 @@ public class AdminDashboardFrame extends JFrame {
     private DefaultTableModel scheduleTableModel;
     private DefaultTableModel driverBusTableModel;
     private DefaultTableModel boardTableModel;
+    private JTable boardTable;
+    private JLabel lblBoardStatus;
+    private JButton btnBoardMenu;      // 사이드바 [게시글 관리] (안 본 새 글 수 표시)
+    private int unseenPosts;
     private DefaultTableModel noticeTableModel;
     private List<BoardDAO.NoticeAdminRow> noticeRows = new java.util.ArrayList<>();
     private List<ShuttleDTO.PostInfo> boardPosts = new java.util.ArrayList<>();
@@ -53,6 +57,7 @@ public class AdminDashboardFrame extends JFrame {
         JButton btnLive = createSidebarButton("■ 실시간 운행 현황");
         JButton btnBusAndDriver = createSidebarButton("■ 버스 / 기사 통합 관리");
         JButton btnBoard = createSidebarButton("■ 게시글 관리");
+        btnBoardMenu = btnBoard;
         JButton btnNotice = createSidebarButton("■ 학생 공지 (타이머)");
         JButton btnServer = createSidebarButton("■ 앱 연동 서버");
 
@@ -108,6 +113,8 @@ public class AdminDashboardFrame extends JFrame {
             cardLayout.show(mainContentPanel, "BUS_DRIVER");
         });
         btnBoard.addActionListener(e -> {
+            unseenPosts = 0;
+            updateBoardBadge();
             refreshBoardTable();
             cardLayout.show(mainContentPanel, "BOARD");
         });
@@ -631,6 +638,7 @@ public class AdminDashboardFrame extends JFrame {
             }
         };
         JTable table = new JTable(boardTableModel);
+        boardTable = table;
         table.setRowHeight(30);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         JTextArea detailArea = new JTextArea("게시글을 선택하면 상세 내용이 표시됩니다.");
@@ -656,12 +664,46 @@ public class AdminDashboardFrame extends JFrame {
         splitPane.setDividerLocation(500);
         panel.add(splitPane, BorderLayout.CENTER);
 
-        JPanel bottomPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         JButton btnRefresh = new JButton("새로고침");
         JButton btnDelete = new JButton("선택 게시글 삭제");
-        bottomPanel.add(btnRefresh);
-        bottomPanel.add(btnDelete);
+        buttons.add(btnRefresh);
+        buttons.add(btnDelete);
+        lblBoardStatus = new JLabel("  앱에서 새 건의·분실물이 올라오면 자동으로 새로고침됩니다.");
+        lblBoardStatus.setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+        JPanel bottomPanel = new JPanel(new BorderLayout());
+        bottomPanel.add(lblBoardStatus, BorderLayout.WEST);
+        bottomPanel.add(buttons, BorderLayout.EAST);
         panel.add(bottomPanel, BorderLayout.SOUTH);
+
+        // 앱에서 새 글이 등록되면 바로 목록 갱신. 다른 화면을 보고 있으면 사이드바에 새 글 수 표시
+        shuttleServer.addListener(new ShuttleServer.Listener() {
+            @Override
+            public void onLog(String line) {
+            }
+
+            @Override
+            public void onStateChanged(boolean running, int clientCount) {
+            }
+
+            @Override
+            public void onPostCreated(String category, String title) {
+                SwingUtilities.invokeLater(() -> {
+                    refreshBoardTable(true);
+                    if (!panel.isShowing()) {
+                        unseenPosts++;
+                        updateBoardBadge();
+                    }
+                    lblBoardStatus.setText("  새 게시글: [" + ShuttleAdminService.toCategoryLabel(category) + "] " + title
+                            + "  (" + java.time.LocalTime.now().withNano(0) + ")");
+                    lblBoardStatus.setForeground(new Color(0, 110, 60));
+                });
+            }
+        });
+        // 그 밖의 변경(다른 관리자 창에서 삭제 등)도 보이도록, 화면을 보고 있을 때 30초마다 조용히 갱신
+        new Timer(30_000, e -> {
+            if (panel.isShowing()) refreshBoardTable(true);
+        }).start();
 
         btnRefresh.addActionListener(e -> refreshBoardTable());
         btnDelete.addActionListener(e -> {
@@ -689,13 +731,36 @@ public class AdminDashboardFrame extends JFrame {
     }
 
     private void refreshBoardTable() {
+        refreshBoardTable(false);
+    }
+
+    /** quiet = 자동 새로고침 (오류 창을 띄우지 않고, 보고 있던 글 선택을 유지) */
+    private void refreshBoardTable(boolean quiet) {
         if (boardTableModel == null) return;
+        int selectedId = -1;
+        if (boardTable != null && boardTable.getSelectedRow() >= 0 && boardTable.getSelectedRow() < boardPosts.size()) {
+            selectedId = boardPosts.get(boardTable.getSelectedRow()).postId;
+        }
         try {
             boardPosts = adminService.loadPostsToTable(boardTableModel);
+            for (int i = 0; i < boardPosts.size(); i++) {
+                if (boardPosts.get(i).postId == selectedId) boardTable.setRowSelectionInterval(i, i);
+            }
         } catch (Exception ex) {
+            if (quiet) {
+                if (lblBoardStatus != null) lblBoardStatus.setText("  게시글 목록을 불러오지 못했습니다: " + ex.getMessage());
+                return;
+            }
             boardPosts = new java.util.ArrayList<>();
             JOptionPane.showMessageDialog(this, "게시글 목록 로드 실패: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    /** 사이드바 [게시글 관리] 에 안 본 새 글 수 표시 */
+    private void updateBoardBadge() {
+        if (btnBoardMenu == null) return;
+        btnBoardMenu.setText(unseenPosts > 0 ? "■ 게시글 관리  (새 글 " + unseenPosts + ")" : "■ 게시글 관리");
+        btnBoardMenu.setForeground(unseenPosts > 0 ? new Color(255, 210, 80) : Color.WHITE);
     }
 
     // 학생 공지: 버튼만 있고 동작하지 않던 화면 → notice 테이블 연동 (즉시 등록 / 예약 등록)

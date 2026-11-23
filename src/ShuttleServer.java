@@ -41,6 +41,10 @@ public class ShuttleServer {
         /** 기사 운행 보고가 저장됨 (관리자 실시간 운행 현황 갱신용) */
         default void onBusStatus() {
         }
+
+        /** 앱에서 새 게시글(건의·분실물)이 등록됨 (관리자 게시글 관리 자동 새로고침용) */
+        default void onPostCreated(String category, String title) {
+        }
     }
 
     /** 기사 앱이 지금 서버에 로그인해 있는지 (관리자 실시간 운행 현황의 "앱 접속") */
@@ -54,6 +58,10 @@ public class ShuttleServer {
 
     void fireBusStatus() {
         for (Listener l : listeners) l.onBusStatus();
+    }
+
+    void firePostCreated(String category, String title) {
+        for (Listener l : listeners) l.onPostCreated(category, title);
     }
 
     /** 로그인 중인 기사의 운행 시간을 확인하는 주기(초) */

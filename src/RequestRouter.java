@@ -675,6 +675,7 @@ public class RequestRouter {
 
         BoardDAO.PostRow saved = service.createPost(category, title, content, author, driver ? "DRIVER" : "STUDENT");
         server.log(client.describe() + " 게시글 등록: [" + category + "] " + title);
+        server.firePostCreated(category, title);   // 관리자 [게시글 관리] 바로 새로고침
 
         JsonObject res = new JsonObject();
         res.addProperty("postId", saved.postId);
