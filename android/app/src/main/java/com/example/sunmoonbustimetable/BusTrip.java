@@ -118,6 +118,14 @@ final class BusTrip {
         return arrivalAt < now;
     }
 
+    /**
+     * 출발지는 떠났지만 아직 도착 전인 운행 (중간 정류장에서 기다리는 학생이 볼 버스).
+     * 목록에서 흐리게 하지 않고 "운행 중"으로 보여 줌
+     */
+    boolean isOnTheWay(long now) {
+        return departureAt < now && !isStillComing(now) && !isFinished(now);
+    }
+
     /** 버스 현재 위치 한 줄 (실시간 정보가 없거나 운행이 끝났으면 null) */
     String liveText(Context context) {
         if (liveStation == null || liveStation.isEmpty()) return null;

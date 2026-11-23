@@ -206,4 +206,7 @@
     <!-- 학생 시간표 상세 → 기사 화면에서 이 운행 바로 고르기 -->
     <string name="bus_detail_start_driving"><u>기사이신가요? 이 운행으로 시작</u></string>
     <string name="driver_trip_not_assigned">고른 운행은 오늘 내 담당 운행이 아닙니다.</string>
+    <!-- 출발 후 도착 전 운행 -->
+    <string name="bus_running">운행 중</string>
+    <string name="bus_detail_running">운행 중 · 정원 %1$d석</string>
 </resources>

@@ -332,10 +332,15 @@ final class HomeEvent {
         tags.setVisibility(tagText == null ? View.GONE : View.VISIBLE);
         tags.setText(tagText);
         TextView seats = row.findViewById(R.id.bus_trip_remaining_seats);
-        seats.setText(trip.isDelayed(now) ? context.getString(trip.live == BusTrip.Live.WAITING
-                ? R.string.bus_delayed_coming : R.string.bus_at_origin) : seatText(trip, false));
+        if (trip.isDelayed(now)) {
+            seats.setText(trip.live == BusTrip.Live.WAITING ? R.string.bus_delayed_coming : R.string.bus_at_origin);
+        } else if (trip.isOnTheWay(now) && trip.remainingSeats() == null) {
+            seats.setText(R.string.bus_running);   // 출발 후 도착 전 (기사 보고가 있으면 남은 좌석)
+        } else {
+            seats.setText(seatText(trip, false));
+        }
         if (isNext) row.setBackgroundResource(R.drawable.bus_stop_recent_background);
-        if (!trip.isStillComing(now)) row.setAlpha(0.58f);
+        if (trip.isFinished(now)) row.setAlpha(0.58f);   // 도착까지 끝난 운행만 흐리게 (운행 중인 버스는 또렷하게)
         row.setOnClickListener(view -> openTrip(trip));
         row.setFocusable(true);
         return row;

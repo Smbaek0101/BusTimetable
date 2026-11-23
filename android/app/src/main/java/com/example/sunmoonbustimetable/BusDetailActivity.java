@@ -152,6 +152,9 @@ public class BusDetailActivity extends AppCompatActivity {
             seatText = seats == 0 ? getText(R.string.bus_full) : getString(R.string.bus_remaining_seats, seats);
         } else if (trip.live == BusTrip.Live.DONE) {
             seatText = getText(R.string.bus_trip_done);
+        } else if (trip.isOnTheWay(System.currentTimeMillis())) {
+            seatText = trip.plannedCapacity != null && trip.plannedCapacity > 0
+                    ? getString(R.string.bus_detail_running, trip.plannedCapacity) : getText(R.string.bus_running);
         } else if (trip.plannedCapacity != null && trip.plannedCapacity > 0) {
             seatText = getString(R.string.bus_detail_before_departure, trip.plannedCapacity);
         } else {
