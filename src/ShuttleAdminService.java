@@ -265,6 +265,26 @@ public class ShuttleAdminService {
         return tripDao.selectReportList(date, routeName);
     }
 
+    /**
+     * 실시간 표시용 운행 보고 (관리자 실시간 현황·학생 앱).
+     * 시간표상 도착 시각 + 30분이 지난 회차는 기사가 [운행 완료]를 안 눌렀어도 빼서 화면을 초기화한다.
+     */
+    public List<ShuttleDTO.OperationReport> getLiveReportList(LocalDate date, String routeName) throws SQLException {
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        List<ShuttleDTO.OperationReport> list = new java.util.ArrayList<>();
+        for (ShuttleDTO.OperationReport r : tripDao.selectReportList(date, routeName)) {
+            if (!r.isExpired(now)) list.add(r);
+        }
+        return list;
+    }
+
+    /** {@link #getLiveReportList} 를 "회차ID-호차" 키로 */
+    public Map<String, ShuttleDTO.OperationReport> getLiveReports(LocalDate date) throws SQLException {
+        Map<String, ShuttleDTO.OperationReport> map = new java.util.HashMap<>();
+        for (ShuttleDTO.OperationReport r : getLiveReportList(date, null)) map.put(r.dispatchId + "-" + r.vehicleSeq, r);
+        return map;
+    }
+
     /** [bus_id, capacity, plate] 또는 null */
     public Object[] getDriverBus(String driverId) throws SQLException {
         return tripDao.selectDriverBus(driverId);

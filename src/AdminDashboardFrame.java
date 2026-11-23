@@ -1003,7 +1003,7 @@ public class AdminDashboardFrame extends JFrame {
         btnRefresh.addActionListener(e -> refreshLiveTable());
         JPanel bottom = new JPanel(new BorderLayout());
         bottom.add(lblLiveSummary, BorderLayout.WEST);
-        JLabel hint = new JLabel("기사 앱에서 인원·정거장을 바꾸면 바로 반영됩니다 (15초마다 자동 새로고침)  ");
+        JLabel hint = new JLabel("기사 앱에서 인원·정거장을 바꾸면 바로 반영 · 도착 예정 30분 뒤 자동 초기화 (15초마다 새로고침)  ");
         hint.setForeground(Color.DARK_GRAY);
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         right.add(hint);
@@ -1040,7 +1040,8 @@ public class AdminDashboardFrame extends JFrame {
         try {
             java.time.LocalDateTime now = java.time.LocalDateTime.now();
             java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-            List<ShuttleDTO.OperationReport> reports = adminService.getReportList(java.time.LocalDate.now(), null);
+            // 도착 예정 시각 + 30분이 지난 회차는 빠짐 (기사가 [운행 완료]를 안 눌러도 자동 초기화)
+            List<ShuttleDTO.OperationReport> reports = adminService.getLiveReportList(java.time.LocalDate.now(), null);
             reports.sort((a, b) -> b.updatedAt.compareTo(a.updatedAt));   // 최근 보고가 위로
             liveTableModel.setRowCount(0);
             int running = 0, stale = 0, done = 0;
@@ -1069,7 +1070,7 @@ public class AdminDashboardFrame extends JFrame {
                         shuttleServer.isDriverOnline(r.driverId) ? "접속 중" : "-"
                 });
             }
-            lblLiveSummary.setText(reports.isEmpty() ? "  오늘 들어온 기사 보고가 없습니다."
+            lblLiveSummary.setText(reports.isEmpty() ? "  지금 운행 중인 차량이 없습니다. (도착 예정 " + ShuttleDTO.OperationReport.RESET_AFTER_ARRIVAL_MIN + "분 뒤 자동 초기화)"
                     : "  운행 중 " + running + "대 · 운행 완료 " + done + "건" + (stale > 0 ? " · 보고 끊김 " + stale + "건" : "")
                     + "   (마지막 확인 " + now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) + ")");
         } catch (Exception ex) {

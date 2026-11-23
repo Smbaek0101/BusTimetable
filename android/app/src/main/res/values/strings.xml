@@ -200,4 +200,7 @@
     <!-- 끊긴 동안 못 보낸 기사 보고 -->
     <string name="driver_report_pending">연결이 끊겨 아직 저장하지 못했습니다 · 다시 연결되면 자동으로 보냅니다</string>
     <string name="driver_report_resent">다시 연결되어 저장했습니다 (서버 저장 시각 %1$s)</string>
+    <!-- 기사가 보고한 버스 현재 위치 (메인 카드·시간표 목록·상세) -->
+    <string name="bus_live_location">현재 위치: %1$s · %2$s 보고</string>
+    <string name="bus_live_waiting">앞 구간 운행 중 · %1$s · %2$s 보고</string>
 </resources>

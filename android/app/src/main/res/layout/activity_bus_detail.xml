@@ -95,6 +95,16 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:textSize="14sp"
+                    android:textColor="@color/tab_selected"
+                    android:id="@+id/bus_detail_live"
+                    android:layout_marginTop="6dp"
+                    android:visibility="gone"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:textSize="13sp"
                     android:textColor="#2E7D5B"
                     android:id="@+id/bus_detail_tags"

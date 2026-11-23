@@ -135,6 +135,7 @@ public class BusDetailActivity extends AppCompatActivity {
                 getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
         setText(R.id.bus_detail_departure_time,
                 getString(R.string.bus_planned_departure, timeFormat.format(new Date(trip.departureAt))));
+        setOptionalText(R.id.bus_detail_live, trip.liveText(this));
         setOptionalText(R.id.bus_detail_tags, trip.tagText());
         // 차량 정보는 보내지 않으므로(학생에게 차량번호 비공개) 비어 있으면 숨김
         TextView vehicle = findViewById(R.id.bus_detail_vehicle_name);

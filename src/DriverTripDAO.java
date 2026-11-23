@@ -503,7 +503,9 @@ public class DriverTripDAO {
     public List<ShuttleDTO.OperationReport> selectReportList(LocalDate date, String routeName) throws SQLException {
         String sql = "SELECT ol.dispatch_id, ol.vehicle_seq, ol.current_passengers, s.station_name, ol.status, " +
                 "       DATE_FORMAT(ol.updated_at, '%Y-%m-%d %H:%i:%s') AS updated, b.capacity, " +
-                "       r.route_name, d.turn_number, ol.driver_id, dr.name AS driver_name, b.plate_number " +
+                "       r.route_name, d.turn_number, ol.driver_id, dr.name AS driver_name, b.plate_number, " +
+                "       (SELECT TIME_FORMAT(MAX(t.scheduled_time), '%H:%i') FROM timetable_detail t " +
+                "         WHERE t.dispatch_id = d.dispatch_id AND t.stop_status = 'SCHEDULED') AS end_time " +
                 "FROM operation_log ol " +
                 "JOIN dispatch d ON ol.dispatch_id = d.dispatch_id JOIN route r ON d.route_id = r.route_id " +
                 "LEFT JOIN station s ON ol.current_station_id = s.station_id " +
@@ -531,6 +533,8 @@ public class DriverTripDAO {
                     r.driverId = rs.getString("driver_id");
                     r.driverName = rs.getString("driver_name");
                     r.plateNumber = rs.getString("plate_number");
+                    r.operationDate = date;
+                    r.endTime = rs.getString("end_time");
                     list.add(r);
                 }
             }

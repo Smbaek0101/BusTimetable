@@ -344,7 +344,7 @@ public class RequestRouter {
     private JsonObject getBusStatus(JsonObject data) throws SQLException {
         String routeName = ClientHandler.getString(data, "routeName");
         JsonArray arr = new JsonArray();
-        for (ShuttleDTO.OperationReport r : service.getReportList(LocalDate.now(), routeName)) arr.add(busStatusJson(r));
+        for (ShuttleDTO.OperationReport r : service.getLiveReportList(LocalDate.now(), routeName)) arr.add(busStatusJson(r));
         JsonObject res = new JsonObject();
         res.add("buses", arr);
         return res;
@@ -408,6 +408,7 @@ public class RequestRouter {
                     o.addProperty("key", prefix + "-" + t.turn + "-" + ("TO_CAMPUS".equals(leg.direction) ? "in" : "out"));
                     o.addProperty("days", days.toString());
                     o.addProperty("departure", leg.departure);
+                    if (leg.arrival != null) o.addProperty("arrival", leg.arrival);   // 지난 운행 판단용 (도착 시각 기준)
                     JsonArray stops = new JsonArray();
                     for (ScheduleDAO.LegStop ls : leg.stops) stops.add(ls.name);
                     o.add("stops", stops);
@@ -476,7 +477,8 @@ public class RequestRouter {
 
         ScheduleDAO.Schedule schedule = service.getSchedule(routeName.trim(), day);
         if (schedule == null) throw new ApiException(ApiException.NOT_FOUND, "해당 노선이 없습니다: " + routeName);
-        ScheduleDAO.attachLive(schedule, service.getReports(LocalDate.now()));   // 오늘 기사 보고 → 실시간 좌석·위치
+        // 오늘 기사 보고 → 실시간 좌석·위치 (도착 예정 + 30분이 지난 회차는 빼서 초기화)
+        ScheduleDAO.attachLive(schedule, service.getLiveReports(LocalDate.now()));
 
         JsonArray stations = new JsonArray();
         schedule.stations.forEach(stations::add);
@@ -544,6 +546,8 @@ public class RequestRouter {
                     else live.add("capacity", JsonNull.INSTANCE);
                     live.addProperty("updatedAt", l.liveUpdatedAt);
                     live.addProperty("status", l.liveStatus);
+                    if (l.liveStation != null) live.addProperty("station", l.liveStation);   // 버스가 지금 있는 정거장
+                    else live.add("station", JsonNull.INSTANCE);
                     lo.add("live", live);
                 }
                 legs.add(lo);

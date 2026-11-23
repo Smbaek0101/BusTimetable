@@ -147,9 +147,16 @@ final class BusRepository {
                     state = liveState(live, recentStop, stops.size());
                 }
                 Integer planned = t.isNull("capacity") ? null : t.optInt("capacity");
-                trips.add(new BusTrip(dateKey + "/" + route.key + "/" + key, departureAt, stops, "",
+                BusTrip trip = new BusTrip(dateKey + "/" + route.key + "/" + key, departureAt, stops, "",
                         capacity, passengers, recentStop, stopTimeLabels(legStops), planned, state,
-                        readTags(leg)));
+                        readTags(leg));
+                trip.arrivalAt = readArrival(leg, dateKey, departureAt);
+                if (live != null && state != BusTrip.Live.NONE) {
+                    trip.liveStation = live.isNull("station") ? null : live.optString("station", null);
+                    String updated = live.optString("updatedAt", "");
+                    trip.liveTime = updated.length() >= 16 ? updated.substring(11, 16) : null;
+                }
+                trips.add(trip);
             }
         }
         trips.sort(Comparator.comparingLong(trip -> trip.departureAt));
@@ -341,9 +348,23 @@ final class BusRepository {
         }
         if (stops.size() < 2) throw new JSONException("A trip needs an origin and destination");
         String id = dateKey + "/" + routeKey + "/" + entry.getString("key");
-        return new BusTrip(id, departureAt, stops, entry.optString("vehicle"),
+        BusTrip trip = new BusTrip(id, departureAt, stops, entry.optString("vehicle"),
                 readOptionalInt(entry, "capacity"), readOptionalInt(entry, "passengerCount"),
                 entry.optInt("recentStopIndex", -1), null, null, BusTrip.Live.NONE, readTags(entry));
+        trip.arrivalAt = readArrival(entry, dateKey, departureAt);
+        return trip;
+    }
+
+    /** 구간 도착 시각 "arrival" (HH:mm). 없거나 출발보다 이르면 출발 시각 */
+    private static long readArrival(JSONObject entry, String dateKey, long departureAt) {
+        String arrival = entry.isNull("arrival") ? null : entry.optString("arrival", null);
+        if (arrival == null || arrival.isEmpty()) return departureAt;
+        try {
+            long at = dateFormat("yyyy-MM-dd HH:mm").parse(dateKey + " " + arrival).getTime();
+            return Math.max(at, departureAt);
+        } catch (ParseException e) {
+            return departureAt;
+        }
     }
 
     /** 회차 안내 문구 "tags" (예전 서버·예비 시간표 파일에는 없을 수 있음) */

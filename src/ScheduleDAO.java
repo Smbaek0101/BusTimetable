@@ -51,6 +51,7 @@ public class ScheduleDAO {
         public Integer liveCapacity;
         public String liveUpdatedAt;
         public String liveStatus;       // 기사 보고 상태 (RUNNING / COMPLETED …)
+        public String liveStation;      // 기사가 마지막으로 보고한 정거장 (앞 구간을 달리는 중이어도 채움)
     }
 
     public static class ScheduleTrip {
@@ -307,6 +308,7 @@ public class ScheduleDAO {
                 Leg leg = t.legs.get(i);
                 leg.liveUpdatedAt = latest.updatedAt;
                 leg.liveStatus = latest.status;
+                leg.liveStation = latest.stationName;
                 if (i < current) {
                     leg.liveStopIndex = leg.stops.size() - 1;
                 } else if (i > current) {

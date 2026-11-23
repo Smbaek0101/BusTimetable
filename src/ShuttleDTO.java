@@ -142,6 +142,18 @@ public class ShuttleDTO {
         public String driverId;       // 보고한 기사 (관리자 실시간 현황용, 학생에게는 보내지 않음)
         public String driverName;
         public String plateNumber;
+        public java.time.LocalDate operationDate;   // 보고한 운행 날짜
+        public String endTime;                      // 그 회차 시간표상 마지막 도착 시각 HH:mm (없으면 null)
+
+        /** 실시간 표시를 끝내는 시각: 시간표상 도착 시각 + 이만큼 지나면 운행 완료 여부와 상관없이 초기화 */
+        public static final int RESET_AFTER_ARRIVAL_MIN = 30;
+
+        /** 도착 예정 시각 + 30분이 지났는지 (지났으면 관리자 실시간 현황·학생 앱에서 뺌) */
+        public boolean isExpired(java.time.LocalDateTime now) {
+            if (operationDate == null || endTime == null) return false;
+            java.time.LocalDateTime end = operationDate.atTime(java.time.LocalTime.parse(endTime));
+            return now.isAfter(end.plusMinutes(RESET_AFTER_ARRIVAL_MIN));
+        }
     }
 
     // 5-4. 배정 슬롯(회차 × 호차)의 기본 담당과 특정 날짜 임시 배정

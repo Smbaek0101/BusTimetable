@@ -247,11 +247,11 @@ final class HomeEvent {
         timetable.removeAllViews();
         int pastCount = 0;
         for (BusTrip trip : trips) {
-            if (!trip.isStillComing(now)) pastCount++;
+            if (trip.isFinished(now)) pastCount++;   // 도착 시각 기준 (출발했어도 도착 전이면 목록에 남김)
         }
         if (pastCount > 0) timetable.addView(createPastToggle(pastCount));
         for (BusTrip trip : trips) {
-            if (!showPastTrips && !trip.isStillComing(now)) continue;
+            if (!showPastTrips && trip.isFinished(now)) continue;
             timetable.addView(createTripRow(trip, trip == nextBus, now));
         }
     }
@@ -291,6 +291,7 @@ final class HomeEvent {
                 context.getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
         setText(R.id.bus_home_departure_time, trip == null ? null : formatTime(trip));
         setText(R.id.bus_home_countdown, trip == null ? null : departureCountdown(trip, now));
+        setOptionalText(R.id.bus_home_live, trip == null ? null : trip.liveText(context));
         setOptionalText(R.id.bus_home_tags, trip == null ? null : trip.tagText());
         setText(R.id.bus_home_remaining_seats, trip == null ? null : seatText(trip, true));
         // 운행 중이면 "/ 45석"(남은 좌석 옆), 운행 전이면 "정원 45석"
@@ -322,6 +323,10 @@ final class HomeEvent {
         // 관리자 시간표의 "순번" 열처럼 회차 번호를 앞에 표시
         ((TextView) row.findViewById(R.id.bus_trip_direction)).setText(trip.turn == Integer.MAX_VALUE ? route
                 : context.getString(R.string.bus_trip_turn, trip.turn) + " · " + route);
+        TextView live = row.findViewById(R.id.bus_trip_live);
+        String liveText = trip.liveText(context);
+        live.setVisibility(liveText == null ? View.GONE : View.VISIBLE);
+        live.setText(liveText);
         TextView tags = row.findViewById(R.id.bus_trip_tags);
         String tagText = trip.tagText();
         tags.setVisibility(tagText == null ? View.GONE : View.VISIBLE);

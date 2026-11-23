@@ -1,5 +1,7 @@
 package com.example.sunmoonbustimetable;
 
+import android.content.Context;
+
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -34,6 +36,12 @@ final class BusTrip {
     // 회차 안내 (예: "학생회관 승차 가능", "중간노선 전용"). 없으면 빈 목록
     final List<String> tags;
 
+    // 시간표상 도착 시각 (모르면 출발 시각). 지난 운행은 이 시각 기준으로 접음
+    long arrivalAt;
+    // 기사가 마지막으로 보고한 버스 위치·시각 (실시간 정보가 있을 때만, 예: "천안역(출발)", "09:12")
+    String liveStation;
+    String liveTime;
+
     BusTrip(String id, long departureAt, List<String> stops, String vehicleName,
             Integer capacity, Integer passengerCount, int recentStopIndex) {
         this(id, departureAt, stops, vehicleName, capacity, passengerCount, recentStopIndex,
@@ -55,6 +63,7 @@ final class BusTrip {
         this.plannedCapacity = plannedCapacity;
         this.live = live == null ? Live.NONE : live;
         this.tags = tags == null ? Collections.emptyList() : Collections.unmodifiableList(tags);
+        this.arrivalAt = departureAt;
 
         Matcher m = KEY_PATTERN.matcher(id);
         if (m.find()) {
@@ -97,6 +106,26 @@ final class BusTrip {
     }
 
     /** 예정 시각은 지났지만 아직 출발지를 떠나지 않은 버스 */
+    /**
+     * 지난 운행: 도착 시각이 지났고 기사 보고상 아직 달리는 중도 아님, 또는 기사가 이 구간을 끝냄.
+     * (출발했지만 아직 도착 전인 버스는 목록에 남겨 위치를 볼 수 있게 함)
+     */
+    boolean isFinished(long now) {
+        if (live == Live.DONE) return true;
+        if (live == Live.RUNNING || live == Live.WAITING) return false;
+        return arrivalAt < now;
+    }
+
+    /** 버스 현재 위치 한 줄 (실시간 정보가 없거나 운행이 끝났으면 null) */
+    String liveText(Context context) {
+        if (liveStation == null || liveStation.isEmpty()) return null;
+        String station = liveStation.replace("(출발)", "").replace("(도착)", "").trim();
+        String time = liveTime == null ? "" : liveTime;
+        if (live == Live.RUNNING) return context.getString(R.string.bus_live_location, station, time);
+        if (live == Live.WAITING) return context.getString(R.string.bus_live_waiting, station, time);
+        return null;
+    }
+
     boolean isDelayed(long now) {
         return departureAt < now && isStillComing(now);
     }
