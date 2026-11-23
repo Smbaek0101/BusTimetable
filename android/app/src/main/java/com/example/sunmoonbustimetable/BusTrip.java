@@ -31,16 +31,18 @@ final class BusTrip {
     final List<String> stopTimes;    // 정류장별 예정 시각 문구 (예: "08:30", "08:20~08:25 예상")
     final Integer plannedCapacity;   // 기본 담당 차량 정원 (운행 전 표시용)
     final Live live;
+    // 회차 안내 (예: "학생회관 승차 가능", "중간노선 전용"). 없으면 빈 목록
+    final List<String> tags;
 
     BusTrip(String id, long departureAt, List<String> stops, String vehicleName,
             Integer capacity, Integer passengerCount, int recentStopIndex) {
         this(id, departureAt, stops, vehicleName, capacity, passengerCount, recentStopIndex,
-                null, null, Live.NONE);
+                null, null, Live.NONE, null);
     }
 
     BusTrip(String id, long departureAt, List<String> stops, String vehicleName,
             Integer capacity, Integer passengerCount, int recentStopIndex,
-            List<String> stopTimes, Integer plannedCapacity, Live live) {
+            List<String> stopTimes, Integer plannedCapacity, Live live, List<String> tags) {
         this.id = id;
         this.departureAt = departureAt;
         this.stops = Collections.unmodifiableList(stops);
@@ -52,6 +54,7 @@ final class BusTrip {
         this.stopTimes = stopTimes == null ? null : Collections.unmodifiableList(stopTimes);
         this.plannedCapacity = plannedCapacity;
         this.live = live == null ? Live.NONE : live;
+        this.tags = tags == null ? Collections.emptyList() : Collections.unmodifiableList(tags);
 
         Matcher m = KEY_PATTERN.matcher(id);
         if (m.find()) {
@@ -62,6 +65,11 @@ final class BusTrip {
             this.turn = Integer.MAX_VALUE;
             this.toCampus = stops.get(stops.size() - 1).contains("캠퍼스");
         }
+    }
+
+    /** 안내 문구를 한 줄로 (없으면 null) */
+    String tagText() {
+        return tags.isEmpty() ? null : String.join(" · ", tags);
     }
 
     String origin() {

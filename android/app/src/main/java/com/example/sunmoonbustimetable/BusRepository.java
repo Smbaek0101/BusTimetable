@@ -148,7 +148,8 @@ final class BusRepository {
                 }
                 Integer planned = t.isNull("capacity") ? null : t.optInt("capacity");
                 trips.add(new BusTrip(dateKey + "/" + route.key + "/" + key, departureAt, stops, "",
-                        capacity, passengers, recentStop, stopTimeLabels(legStops), planned, state));
+                        capacity, passengers, recentStop, stopTimeLabels(legStops), planned, state,
+                        readTags(leg)));
             }
         }
         trips.sort(Comparator.comparingLong(trip -> trip.departureAt));
@@ -342,7 +343,20 @@ final class BusRepository {
         String id = dateKey + "/" + routeKey + "/" + entry.getString("key");
         return new BusTrip(id, departureAt, stops, entry.optString("vehicle"),
                 readOptionalInt(entry, "capacity"), readOptionalInt(entry, "passengerCount"),
-                entry.optInt("recentStopIndex", -1));
+                entry.optInt("recentStopIndex", -1), null, null, BusTrip.Live.NONE, readTags(entry));
+    }
+
+    /** 회차 안내 문구 "tags" (예전 서버·예비 시간표 파일에는 없을 수 있음) */
+    private static List<String> readTags(JSONObject entry) throws JSONException {
+        JSONArray array = entry.optJSONArray("tags");
+        List<String> tags = new ArrayList<>();
+        if (array != null) {
+            for (int i = 0; i < array.length(); i++) {
+                String tag = array.getString(i).trim();
+                if (!tag.isEmpty()) tags.add(tag);
+            }
+        }
+        return tags;
     }
 
     private Integer readOptionalInt(JSONObject entry, String name) throws JSONException {

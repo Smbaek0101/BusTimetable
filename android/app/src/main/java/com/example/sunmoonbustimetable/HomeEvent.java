@@ -291,6 +291,7 @@ final class HomeEvent {
                 context.getString(R.string.bus_trip_direction, trip.origin(), trip.destination()));
         setText(R.id.bus_home_departure_time, trip == null ? null : formatTime(trip));
         setText(R.id.bus_home_countdown, trip == null ? null : departureCountdown(trip, now));
+        setOptionalText(R.id.bus_home_tags, trip == null ? null : trip.tagText());
         setText(R.id.bus_home_remaining_seats, trip == null ? null : seatText(trip, true));
         // 운행 중이면 "/ 45석"(남은 좌석 옆), 운행 전이면 "정원 45석"
         String capacityText = null;
@@ -321,6 +322,10 @@ final class HomeEvent {
         // 관리자 시간표의 "순번" 열처럼 회차 번호를 앞에 표시
         ((TextView) row.findViewById(R.id.bus_trip_direction)).setText(trip.turn == Integer.MAX_VALUE ? route
                 : context.getString(R.string.bus_trip_turn, trip.turn) + " · " + route);
+        TextView tags = row.findViewById(R.id.bus_trip_tags);
+        String tagText = trip.tagText();
+        tags.setVisibility(tagText == null ? View.GONE : View.VISIBLE);
+        tags.setText(tagText);
         TextView seats = row.findViewById(R.id.bus_trip_remaining_seats);
         seats.setText(trip.isDelayed(now) ? context.getString(trip.live == BusTrip.Live.WAITING
                 ? R.string.bus_delayed_coming : R.string.bus_at_origin) : seatText(trip, false));
@@ -373,6 +378,13 @@ final class HomeEvent {
     private void setText(int id, CharSequence value) {
         TextView text = screen.findViewById(id);
         text.setText(value);
+    }
+
+    /** 값이 없으면 칸을 숨김 */
+    private void setOptionalText(int id, CharSequence value) {
+        TextView text = screen.findViewById(id);
+        text.setText(value);
+        text.setVisibility(value == null || value.length() == 0 ? View.GONE : View.VISIBLE);
     }
 
     private void openTrip(BusTrip trip) {

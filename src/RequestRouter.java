@@ -411,6 +411,7 @@ public class RequestRouter {
                     JsonArray stops = new JsonArray();
                     for (ScheduleDAO.LegStop ls : leg.stops) stops.add(ls.name);
                     o.add("stops", stops);
+                    o.add("tags", legTags(t, leg.direction));
                     trips.add(o);
                 }
             }
@@ -420,6 +421,25 @@ public class RequestRouter {
     }
 
     /** 앱 노선 키 (BusRoute.key) */
+    /**
+     * 학생 화면에 붙일 회차 안내 문구 (예: "학생회관 승차 가능", "중간노선 전용").
+     * 특이사항을 쉼표로 나눠 쓰되, "금(X)" 는 요일 필터로 이미 반영되므로 빼고,
+     * 학생회관 승차는 캠퍼스에서 출발하는 하교 구간에만 붙인다.
+     */
+    static JsonArray legTags(ScheduleDAO.ScheduleTrip t, String direction) {
+        JsonArray tags = new JsonArray();
+        boolean fromCampus = "FROM_CAMPUS".equals(direction);
+        if (t.allowStudentHall && fromCampus) tags.add("학생회관 승차 가능");
+        if (t.note != null) {
+            for (String part : t.note.split(",")) {
+                String p = part.trim();
+                if (p.isEmpty() || p.equals("금(X)") || p.contains("학생회관")) continue;
+                tags.add(p);
+            }
+        }
+        return tags;
+    }
+
     private static final Map<String, String> OFFLINE_ROUTE_KEYS = Map.of(
             "천안역", "cheonan", "천안아산역", "cheonan_asan", "천안터미널", "cheonan_terminal", "온양온천역", "onyang");
 
@@ -511,6 +531,7 @@ public class RequestRouter {
                     ls.add(so);
                 }
                 lo.add("stops", ls);
+                lo.add("tags", legTags(t, l.direction));
                 // 오늘 기사 보고로 만든 실시간 정보 (보고가 없으면 null)
                 if (l.liveStopIndex == null) {
                     lo.add("live", JsonNull.INSTANCE);

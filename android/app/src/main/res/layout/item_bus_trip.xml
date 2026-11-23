@@ -21,15 +21,30 @@
         android:id="@+id/bus_trip_departure_time"
         android:textStyle="bold" />
 
-    <TextView
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:textSize="14sp"
-        android:textColor="#202A3A"
         android:layout_weight="1"
-        android:id="@+id/bus_trip_direction"
+        android:orientation="vertical"
         android:layout_marginStart="14dp"
-        android:layout_marginEnd="8dp" />
+        android:layout_marginEnd="8dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:textColor="#202A3A"
+            android:id="@+id/bus_trip_direction" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="#2E7D5B"
+            android:id="@+id/bus_trip_tags"
+            android:layout_marginTop="2dp"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:layout_width="wrap_content"

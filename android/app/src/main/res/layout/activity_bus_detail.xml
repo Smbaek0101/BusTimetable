@@ -92,6 +92,16 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="13sp"
+                    android:textColor="#2E7D5B"
+                    android:id="@+id/bus_detail_tags"
+                    android:layout_marginTop="6dp"
+                    android:visibility="gone"
+                    android:textStyle="bold" />
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"

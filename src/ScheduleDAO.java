@@ -206,10 +206,14 @@ public class ScheduleDAO {
             }
 
             // 5) 기본 담당 차량 좌석 수 (운행 전에도 정원을 보여 주기 위해)
+            //    요일을 지정하면 그 요일에 실제로 다니는 호차만 더함 (예: 2호차는 월·화만 → 수요일은 1대 정원)
             try (PreparedStatement ps = conn.prepareStatement(
                     "SELECT db.dispatch_id, SUM(b.capacity) FROM dispatch_bus db JOIN bus b ON db.bus_id = b.bus_id " +
-                    "JOIN dispatch d ON db.dispatch_id = d.dispatch_id WHERE d.route_id = ? GROUP BY db.dispatch_id")) {
+                    "JOIN dispatch d ON db.dispatch_id = d.dispatch_id WHERE d.route_id = ?" +
+                    (dayCode != null ? " AND FIND_IN_SET(?, db.active_days) > 0" : "") +
+                    " GROUP BY db.dispatch_id")) {
                 ps.setInt(1, routeId);
+                if (dayCode != null) ps.setString(2, dayCode);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ScheduleTrip t = byId.get(rs.getInt(1));
