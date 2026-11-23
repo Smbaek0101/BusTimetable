@@ -136,6 +136,11 @@ public class BusDetailActivity extends AppCompatActivity {
         setText(R.id.bus_detail_departure_time,
                 getString(R.string.bus_planned_departure, timeFormat.format(new Date(trip.departureAt))));
         setOptionalText(R.id.bus_detail_live, trip.liveText(this));
+        // 기사용: 이 운행으로 바로 시작 (서버 시간표일 때만. 학생 눈에 띄지 않게 맨 아래 작은 링크)
+        TextView startDriving = findViewById(R.id.bus_detail_start_driving);
+        startDriving.setVisibility(trip.dispatchId == null ? View.GONE : View.VISIBLE);
+        startDriving.setOnClickListener(trip.dispatchId == null ? null
+                : view -> startActivity(DriverActivity.createStartIntent(this, trip.dispatchId)));
         setOptionalText(R.id.bus_detail_tags, trip.tagText());
         // 차량 정보는 보내지 않으므로(학생에게 차량번호 비공개) 비어 있으면 숨김
         TextView vehicle = findViewById(R.id.bus_detail_vehicle_name);

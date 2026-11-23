@@ -109,9 +109,31 @@ public class DriverActivity extends AppCompatActivity {
         }
     };
 
+    /** 학생 시간표 상세의 "이 운행으로 시작": 이 회차를 골라 둔 채로 기사 화면 열기 */
+    static final String EXTRA_DISPATCH_ID = "dispatch_id";
+    // 열 때 골라 달라고 받은 회차 (-1 = 없음). 운행 목록을 받으면 한 번 적용하고 지움
+    private int requestedDispatchId = -1;
+
+    /** 로그인돼 있으면 기사 화면, 아니면 로그인 화면(로그인 후 기사 화면)으로. 이미 열린 기사 화면이 있으면 그것을 재사용 */
+    static Intent createStartIntent(android.content.Context context, int dispatchId) {
+        boolean loggedIn = ShuttleClient.getInstance().getSession() != null;
+        Intent intent = new Intent(context, loggedIn ? DriverActivity.class : LoginActivity.class)
+                .putExtra(EXTRA_DISPATCH_ID, dispatchId);
+        if (loggedIn) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return intent;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        requestedDispatchId = intent.getIntExtra(EXTRA_DISPATCH_ID, -1);   // onResume 에서 운행 목록을 다시 받으며 적용
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        requestedDispatchId = getIntent().getIntExtra(EXTRA_DISPATCH_ID, -1);
 
         // 로그인 세션이 없으면(앱이 재시작되어 메모리가 비워진 경우 등) 로그인 화면으로
         ShuttleClient.DriverSession session = ShuttleClient.getInstance().getSession();
@@ -336,6 +358,24 @@ public class DriverActivity extends AppCompatActivity {
             showTripList();
             render();
             return;
+        }
+
+        // 학생 시간표 상세에서 "이 운행으로 시작"을 눌러 들어왔으면 그 회차를 먼저 고름
+        if (requestedDispatchId > 0) {
+            Trip requested = null;
+            for (Trip t : trips) {
+                if (t.dispatchId == requestedDispatchId) {
+                    requested = t;
+                    break;
+                }
+            }
+            requestedDispatchId = -1;
+            if (requested != null) {
+                showTripList();
+                selectTrip(requested);
+                return;
+            }
+            Toast.makeText(this, R.string.driver_trip_not_assigned, Toast.LENGTH_LONG).show();
         }
 
         // 보고 있던 운행이 그대로 있으면 유지(화면의 현재 값도 유지), 아니면 지금 시각 이후 첫 운행 선택
@@ -689,6 +729,7 @@ public class DriverActivity extends AppCompatActivity {
     /** 세션 없음 / 강제 로그아웃 -> 로그인 화면 */
     private void goToLogin() {
         Intent intent = new Intent(this, LoginActivity.class);
+        if (requestedDispatchId > 0) intent.putExtra(EXTRA_DISPATCH_ID, requestedDispatchId);   // 로그인 후 그 운행으로
         startActivity(intent);
         finish();
     }

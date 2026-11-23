@@ -151,6 +151,7 @@ final class BusRepository {
                         capacity, passengers, recentStop, stopTimeLabels(legStops), planned, state,
                         readTags(leg));
                 trip.arrivalAt = readArrival(leg, dateKey, departureAt);
+                trip.dispatchId = t.optInt("dispatchId", 0) > 0 ? t.getInt("dispatchId") : null;
                 if (live != null && state != BusTrip.Live.NONE) {
                     trip.liveStation = live.isNull("station") ? null : live.optString("station", null);
                     String updated = live.optString("updatedAt", "");

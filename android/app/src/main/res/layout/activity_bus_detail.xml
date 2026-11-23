@@ -248,6 +248,19 @@
                     android:orientation="vertical"
                     android:id="@+id/bus_detail_stop_list" />
             </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:id="@+id/bus_detail_start_driving"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="16dp"
+                android:layout_marginBottom="24dp"
+                android:padding="8dp"
+                android:text="@string/bus_detail_start_driving"
+                android:textColor="#596579"
+                android:textSize="13sp"
+                android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

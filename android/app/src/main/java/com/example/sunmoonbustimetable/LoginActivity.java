@@ -93,7 +93,11 @@ public class LoginActivity extends AppCompatActivity {
             @Override
             public void onSuccess(JSONObject data) {
                 if (isFinishing() || isDestroyed()) return;
-                startActivity(new Intent(LoginActivity.this, DriverActivity.class));
+                // 학생 시간표 상세에서 왔으면 고른 회차를 기사 화면에 넘김
+                Intent driver = new Intent(LoginActivity.this, DriverActivity.class);
+                int dispatchId = getIntent().getIntExtra(DriverActivity.EXTRA_DISPATCH_ID, -1);
+                if (dispatchId > 0) driver.putExtra(DriverActivity.EXTRA_DISPATCH_ID, dispatchId);
+                startActivity(driver);
                 finish();   // 이전 버튼으로 로그인 폼(비밀번호 입력창)에 되돌아오지 않도록 종료
             }
 
