@@ -91,7 +91,7 @@
                     android:autofillHints="username"
                     android:fontFamily="sans-serif"
                     android:hint="@string/login_id_hint"
-                    android:inputType="text"
+                    android:inputType="textVisiblePassword|textNoSuggestions"
                     android:singleLine="true"
                     android:imeOptions="actionNext"
                     android:nextFocusForward="@id/login_password"

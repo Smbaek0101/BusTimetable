@@ -1,10 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 분실물 등록 화면. 기사 운행 관리 화면의 "분실물 등록" 버튼으로 진입. -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 아래쪽에 앱 안 한글 자판(HangulKeypad): 기기에 한국어 키보드가 없어도 한글 입력 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/driver_lost_found"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#F3F5FA">
+
+<ScrollView
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
     android:background="#F3F5FA"
     android:fillViewport="true"
     android:scrollbars="none">
@@ -126,7 +134,7 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <EditText
+            <com.example.sunmoonbustimetable.HangulEditText
                 android:id="@+id/lost_title_input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -156,7 +164,7 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <EditText
+            <com.example.sunmoonbustimetable.HangulEditText
                 android:id="@+id/lost_place_input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -186,7 +194,7 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <EditText
+            <com.example.sunmoonbustimetable.HangulEditText
                 android:id="@+id/lost_content_input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -254,3 +262,10 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+
+<com.example.sunmoonbustimetable.HangulKeypad
+    android:id="@+id/lost_keypad"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:visibility="gone" />
+</LinearLayout>

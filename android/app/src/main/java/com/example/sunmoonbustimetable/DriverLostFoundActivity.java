@@ -26,6 +26,7 @@ public class DriverLostFoundActivity extends AppCompatActivity {
     private EditText titleInput;
     private EditText placeInput;
     private EditText contentInput;
+    private HangulKeypad keypad;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,6 +45,9 @@ public class DriverLostFoundActivity extends AppCompatActivity {
         titleInput = findViewById(R.id.lost_title_input);
         placeInput = findViewById(R.id.lost_place_input);
         contentInput = findViewById(R.id.lost_content_input);
+        // 앱 안 한글 자판 (기기에 한국어 키보드가 없어도 입력 가능)
+        keypad = findViewById(R.id.lost_keypad);
+        keypad.attach(titleInput, placeInput, contentInput);
 
         setupTripSpinner();
 
@@ -91,6 +95,7 @@ public class DriverLostFoundActivity extends AppCompatActivity {
         if (!content.isEmpty()) body.append('\n').append(content);
 
         hideKeyboard();
+        keypad.hide();
         View submitButton = findViewById(R.id.lost_submit);
         submitButton.setEnabled(false);
         PostRepository.createPost(PostRepository.SERVER_LOST_ITEM, title, body.toString().trim(), new DataCallback<Integer>() {

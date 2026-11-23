@@ -20,6 +20,9 @@ final class SuggestionEvent {
         EditText content = screen.findViewById(R.id.suggestion_content);
         Button submit = screen.findViewById(R.id.suggestion_submit);
         Context context = screen.getContext();
+        // 앱 안 한글 자판 (기기에 한국어 키보드가 없어도 입력 가능)
+        HangulKeypad keypad = screen.findViewById(R.id.suggestion_keypad);
+        keypad.attach(content);
 
         submit.setOnClickListener(v -> {
             String text = content.getText().toString().trim();
@@ -42,6 +45,7 @@ final class SuggestionEvent {
                     submit.setEnabled(true);
                     submit.setText(R.string.suggestion_submit);
                     content.setText("");
+                    keypad.hide();
                     hideKeyboard(content);
                     Toast.makeText(context, R.string.suggestion_sent, Toast.LENGTH_SHORT).show();
                 }

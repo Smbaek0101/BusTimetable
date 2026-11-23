@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Design draft: submission is not connected. Shared bottom bar stays outside. -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 아래쪽에 앱 안 한글 자판(HangulKeypad): 기기에 한국어 키보드가 없어도 한글 입력 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/suggestion"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#F3F5FA">
+
+<ScrollView
+    android:id="@+id/suggestion_scroll"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
     android:fillViewport="true"
     android:background="#F3F5FA"
     android:scrollbars="none">
@@ -52,7 +61,7 @@
                 android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <EditText
+            <com.example.sunmoonbustimetable.HangulEditText
                 android:id="@+id/suggestion_content"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -87,3 +96,10 @@
         </LinearLayout>
     </LinearLayout>
 </ScrollView>
+
+<com.example.sunmoonbustimetable.HangulKeypad
+    android:id="@+id/suggestion_keypad"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:visibility="gone" />
+</LinearLayout>
