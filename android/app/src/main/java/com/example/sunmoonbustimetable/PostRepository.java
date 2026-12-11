@@ -126,8 +126,10 @@ public class PostRepository {
         JSONArray arr = res.optJSONArray("notices");
         for (int i = 0; arr != null && i < arr.length(); i++) {
             JSONObject o = arr.getJSONObject(i);
-            posts.add(new Post("notice-" + o.getInt("noticeId"), PostCategory.NOTICE,
-                    o.getString("title"), "관리자", o.optString("content", ""), parseTime(o.getString("createdAt"))));
+            Post post = new Post("notice-" + o.getInt("noticeId"), PostCategory.NOTICE,
+                    o.getString("title"), "관리자", o.optString("content", ""), parseTime(o.getString("createdAt")));
+            post.setPinned(o.optBoolean("pinned", false));   // 서버가 고정 공지를 맨 앞에 보내 줌
+            posts.add(post);
         }
         return posts;
     }

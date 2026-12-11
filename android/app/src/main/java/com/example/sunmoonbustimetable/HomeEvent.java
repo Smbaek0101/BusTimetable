@@ -191,12 +191,16 @@ final class HomeEvent {
 
     // 지나간 운행은 접어 두고 "지난 운행 N건 보기"로 펼침 (노선을 바꾸면 다시 접힘)
     private boolean showPastTrips;
+    // 지금부터 1시간 넘게 남은 운행은 접어 둠 (목록 아래 "이후 운행 N건 더 보기")
+    private static final long LATER_WINDOW_MILLIS = 60 * 60_000L;
+    private boolean showLaterTrips;
     // 시간표에서 눌러 메인 카드에 띄운 운행 (null = 다음 버스). 노선을 바꾸거나 목록에서 사라지면 해제
     private String pinnedTripId;
 
     private void showRoute(BusRoute route) {
         selectedRoute = route;
         showPastTrips = false;
+        showLaterTrips = false;
         routeButton.setText(route.labelId);
         loadedTrips = null;
         updateNextBus(null, 0);
@@ -267,10 +271,39 @@ final class HomeEvent {
             if (trip.isFinished(now)) pastCount++;   // 도착 시각 기준 (출발했어도 도착 전이면 목록에 남김)
         }
         if (pastCount > 0) timetable.addView(createPastToggle(pastCount));
+        int laterCount = 0;
         for (BusTrip trip : trips) {
             if (!showPastTrips && trip.isFinished(now)) continue;
+            // 1시간 넘게 남은 운행은 접음. 메인 카드에 보이는 운행(다음 버스·선택한 버스)은 항상 목록에 남김
+            if (isLater(trip, now) && trip != shown) {
+                laterCount++;
+                if (!showLaterTrips) continue;
+            }
             timetable.addView(createTripRow(trip, trip == shown, now));
         }
+        if (laterCount > 0) timetable.addView(createLaterToggle(laterCount));
+    }
+
+    /** 지금부터 1시간 넘게 지나야 출발하는 운행 */
+    private static boolean isLater(BusTrip trip, long now) {
+        return trip.departureAt - now > LATER_WINDOW_MILLIS;
+    }
+
+    /** 목록 맨 아래 "이후 운행 20건 더 보기 ▼ / 이후 운행 접기 ▲" */
+    private View createLaterToggle(int count) {
+        TextView toggle = new TextView(context);
+        toggle.setText(showLaterTrips ? context.getString(R.string.bus_later_hide)
+                : context.getString(R.string.bus_later_show, count));
+        toggle.setTextColor(context.getColor(R.color.tab_selected));
+        toggle.setTextSize(14);
+        toggle.setGravity(android.view.Gravity.CENTER);
+        int pad = (int) (12 * context.getResources().getDisplayMetrics().density);
+        toggle.setPadding(pad, pad, pad, pad);
+        toggle.setOnClickListener(view -> {
+            showLaterTrips = !showLaterTrips;
+            renderTrips();
+        });
+        return toggle;
     }
 
     /** 목록 맨 위 "지난 운행 12건 보기 ▼ / 지난 운행 접기 ▲" */
@@ -367,8 +400,9 @@ final class HomeEvent {
         }
         if (isNext) row.setBackgroundResource(R.drawable.bus_stop_recent_background);
         if (trip.isFinished(now)) row.setAlpha(0.58f);   // 도착까지 끝난 운행만 흐리게 (운행 중인 버스는 또렷하게)
-        // 누르면 메인 카드에 이 운행을 띄움 (카드를 누르면 상세 화면)
+        // 누르면 메인 카드에 이 운행을 띄움, [상세] 버튼은 바로 상세 화면
         row.setOnClickListener(view -> pinTrip(trip));
+        row.findViewById(R.id.bus_trip_detail).setOnClickListener(view -> openTrip(trip));
         row.setFocusable(true);
         return row;
     }

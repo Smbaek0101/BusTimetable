@@ -161,6 +161,7 @@ CREATE TABLE notice (
     is_scheduled TINYINT(1) NOT NULL DEFAULT 0,
     scheduled_time TIME NULL,
     is_sent TINYINT(1) NOT NULL DEFAULT 0,
+    is_pinned TINYINT(1) NOT NULL DEFAULT 0 COMMENT '관리자가 중요 공지로 상단 고정',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB COMMENT='학생 공지 및 예약 발송 관리';
 
@@ -979,7 +980,7 @@ INSERT INTO board_post (category, title, content, author_name, author_role) VALU
 ('INQUIRY', '천안터미널 등교 시간표 문의', '08:30 천안터미널 출발 차량 두정동 맥도날드 경유 예정 시각이 궁금합니다.', '학생A', 'STUDENT'),
 ('LOST_ITEM', '분실물 습득 안내 (검정색 무선이어폰)', '천안아산역 1회차 하교 차량 뒷좌석에서 습득하여 행정실에 보관 중입니다.', '김철수', 'DRIVER');
 
-INSERT INTO notice (title, content, is_scheduled, scheduled_time, is_sent) VALUES
-('2026-2학기 셔틀버스 정상 운행 안내', '학생회관 승강장은 평일 13:30~15:30 및 19:30~막차 시간에만 정차합니다.', 0, NULL, 1);
+INSERT INTO notice (title, content, is_scheduled, scheduled_time, is_sent, is_pinned) VALUES
+('2026-2학기 셔틀버스 정상 운행 안내', '학생회관 승강장은 평일 13:30~15:30 및 19:30~막차 시간에만 정차합니다.', 0, NULL, 1, 1);
 
 SELECT route_name, to_campus_path, from_campus_path FROM route;

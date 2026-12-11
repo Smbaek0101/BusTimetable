@@ -262,6 +262,16 @@ public class ShuttleServer {
         log("공지 삭제 알림 발송: " + noticeId + "번 (" + helloCount() + "명)");
     }
 
+    /** 이미 보낸 공지의 상단 고정이 바뀜: 앱은 공지 목록을 다시 받음 (폰 알림은 다시 띄우지 않음) */
+    public void notifyNoticeUpdated(int noticeId, boolean pinned) {
+        if (!isRunning()) return;
+        JsonObject data = new JsonObject();
+        data.addProperty("noticeId", noticeId);
+        data.addProperty("pinned", pinned);
+        broadcast("NOTICE_UPDATED", data);
+        log("공지 " + (pinned ? "상단 고정" : "고정 해제") + " 알림 발송: " + noticeId + "번 (" + helloCount() + "명)");
+    }
+
     /** 예약 시각이 된 공지를 발송 처리하고 NOTICE_PUSH 로 보냄 (1분마다) */
     void sendDueNotices() {
         try {

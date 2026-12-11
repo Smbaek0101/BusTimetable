@@ -966,7 +966,13 @@ public class ShuttleDAO {
 
     /** 공지 등록. 새 공지 번호를 돌려줌 (즉시 공지는 앱에 바로 알림을 보내야 하므로) */
     public int insertNotice(String title, String content, boolean isScheduled, String scheduledTime) throws SQLException {
-        String sql = "INSERT INTO notice (title, content, is_scheduled, scheduled_time, is_sent) VALUES (?, ?, ?, ?, ?)";
+        return insertNotice(title, content, isScheduled, scheduledTime, false);
+    }
+
+    /** pinned = 관리자가 중요 공지로 상단 고정 */
+    public int insertNotice(String title, String content, boolean isScheduled, String scheduledTime, boolean pinned) throws SQLException {
+        BoardDAO.ensurePinColumn();
+        String sql = "INSERT INTO notice (title, content, is_scheduled, scheduled_time, is_sent, is_pinned) VALUES (?, ?, ?, ?, ?, ?)";
         try (Connection conn = DBConnectionManager.getConnection();
              PreparedStatement pstmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             pstmt.setString(1, title);
@@ -979,6 +985,7 @@ public class ShuttleDAO {
                 pstmt.setNull(4, Types.TIME);
                 pstmt.setInt(5, 1);
             }
+            pstmt.setInt(6, pinned ? 1 : 0);
             pstmt.executeUpdate();
             try (ResultSet keys = pstmt.getGeneratedKeys()) {
                 return keys.next() ? keys.getInt(1) : -1;

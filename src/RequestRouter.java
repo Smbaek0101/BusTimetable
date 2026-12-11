@@ -616,6 +616,7 @@ public class RequestRouter {
         o.addProperty("title", n.title);
         o.addProperty("content", n.content);
         o.addProperty("createdAt", n.createdAt);
+        o.addProperty("pinned", n.pinned);   // 관리자가 상단 고정한 중요 공지 (목록 맨 위)
         return o;
     }
 

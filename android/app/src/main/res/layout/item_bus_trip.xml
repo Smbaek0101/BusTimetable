@@ -34,6 +34,8 @@
             android:layout_height="wrap_content"
             android:textSize="14sp"
             android:textColor="#202A3A"
+            android:lineBreakWordStyle="phrase"
+            android:textLocale="ko-KR"
             android:id="@+id/bus_trip_direction" />
 
         <TextView
@@ -64,4 +66,19 @@
         android:id="@+id/bus_trip_remaining_seats"
         android:gravity="end"
         android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/bus_trip_detail"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:minHeight="36dp"
+        android:gravity="center"
+        android:paddingHorizontal="10dp"
+        android:background="@drawable/bus_route_selector_background"
+        android:text="@string/bus_trip_detail_button"
+        android:textColor="@color/tab_selected"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:contentDescription="@string/bus_trip_detail_description" />
 </LinearLayout>

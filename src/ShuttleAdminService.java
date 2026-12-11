@@ -800,6 +800,12 @@ public class ShuttleAdminService {
 
     /** 공지 등록. 새 공지 번호 반환 (즉시 공지면 호출한 쪽이 앱에 NOTICE_PUSH 를 보냄) */
     public int sendOrScheduleNotice(String title, String content, boolean isScheduled, String timeHHmm) throws SQLException {
+        return sendOrScheduleNotice(title, content, isScheduled, timeHHmm, false);
+    }
+
+    /** pinned = 중요 공지로 앱 공지 목록 맨 위에 고정 */
+    public int sendOrScheduleNotice(String title, String content, boolean isScheduled, String timeHHmm,
+                                    boolean pinned) throws SQLException {
         if (title == null || title.trim().isEmpty() || content == null || content.trim().isEmpty()) {
             throw new IllegalArgumentException("공지 제목과 내용을 모두 입력하세요.");
         }
@@ -820,7 +826,12 @@ public class ShuttleAdminService {
             }
             if (!valid) throw new IllegalArgumentException("예약 발송 시간을 HH:mm 형식(00:00~23:59)으로 입력하세요. 입력값: " + timeHHmm);
         }
-        return dao.insertNotice(title.trim(), content.trim(), isScheduled, time);
+        return dao.insertNotice(title.trim(), content.trim(), isScheduled, time, pinned);
+    }
+
+    /** 공지 상단 고정/해제. 바꿨으면 true */
+    public boolean setNoticePinned(int noticeId, boolean pinned) throws SQLException {
+        return boardDao.updateNoticePinned(noticeId, pinned);
     }
 
     public BoardDAO.NoticeRow getNotice(int noticeId) throws SQLException {

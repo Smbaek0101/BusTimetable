@@ -781,7 +781,7 @@ public class AdminDashboardFrame extends JFrame {
         centerForm.add(new JScrollPane(contentArea), BorderLayout.CENTER);
 
         // 등록한 공지 목록: 발송 여부·예약 시각 확인, 잘못 보낸 공지·예약 취소는 삭제
-        noticeTableModel = new DefaultTableModel(new String[]{"번호", "제목", "상태", "등록일"}, 0) {
+        noticeTableModel = new DefaultTableModel(new String[]{"번호", "고정", "제목", "상태", "등록일"}, 0) {
             @Override
             public boolean isCellEditable(int row, int column) {
                 return false;
@@ -791,10 +791,23 @@ public class AdminDashboardFrame extends JFrame {
         noticeTable.setRowHeight(28);
         noticeTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         noticeTable.getColumnModel().getColumn(0).setMaxWidth(60);
-        noticeTable.getColumnModel().getColumn(2).setPreferredWidth(150);
-        noticeTable.getColumnModel().getColumn(2).setMaxWidth(200);
-        noticeTable.getColumnModel().getColumn(3).setPreferredWidth(140);
-        noticeTable.getColumnModel().getColumn(3).setMaxWidth(180);
+        noticeTable.getColumnModel().getColumn(1).setMaxWidth(70);
+        noticeTable.getColumnModel().getColumn(3).setPreferredWidth(150);
+        noticeTable.getColumnModel().getColumn(3).setMaxWidth(200);
+        noticeTable.getColumnModel().getColumn(4).setPreferredWidth(140);
+        noticeTable.getColumnModel().getColumn(4).setMaxWidth(180);
+        // 상단 고정 공지는 노란 배경
+        noticeTable.setDefaultRenderer(Object.class, new javax.swing.table.DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object val, boolean isSel, boolean hasFocus, int row, int col) {
+                Component c = super.getTableCellRendererComponent(tbl, val, isSel, hasFocus, row, col);
+                if (!isSel) {
+                    boolean pinned = row < noticeRows.size() && noticeRows.get(row).pinned;
+                    c.setBackground(pinned ? new Color(255, 246, 214) : Color.WHITE);
+                }
+                return c;
+            }
+        });
         JTextArea noticeDetail = new JTextArea("공지를 선택하면 내용이 표시됩니다.");
         noticeDetail.setEditable(false);
         noticeDetail.setLineWrap(true);
@@ -811,9 +824,12 @@ public class AdminDashboardFrame extends JFrame {
         listSplit.setResizeWeight(0.65);
 
         JButton btnNoticeRefresh = new JButton("새로고침");
+        JButton btnNoticePin = new JButton("상단 고정 / 해제");
         JButton btnNoticeDelete = new JButton("선택 공지 삭제");
         JPanel listButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        listButtons.add(new JLabel("중요 공지는 [상단 고정]하면 앱 공지 목록 맨 위에 표시됩니다.  "));
         listButtons.add(btnNoticeRefresh);
+        listButtons.add(btnNoticePin);
         listButtons.add(btnNoticeDelete);
 
         JPanel listPanel = new JPanel(new BorderLayout(0, 4));
@@ -822,6 +838,28 @@ public class AdminDashboardFrame extends JFrame {
         listPanel.add(listButtons, BorderLayout.SOUTH);
 
         btnNoticeRefresh.addActionListener(e -> refreshNoticeTable());
+        btnNoticePin.addActionListener(e -> {
+            int row = noticeTable.getSelectedRow();
+            if (row < 0 || row >= noticeRows.size()) {
+                JOptionPane.showMessageDialog(this, "고정하거나 해제할 공지를 먼저 선택하세요.");
+                return;
+            }
+            BoardDAO.NoticeAdminRow n = noticeRows.get(row);
+            boolean pin = !n.pinned;
+            try {
+                if (adminService.setNoticePinned(n.noticeId, pin) && n.sent) {
+                    shuttleServer.notifyNoticeUpdated(n.noticeId, pin);   // 앱 공지 목록 바로 다시 정렬
+                }
+                refreshNoticeTable();
+                for (int i = 0; i < noticeRows.size(); i++) {   // 옮겨진 줄을 다시 선택
+                    if (noticeRows.get(i).noticeId == n.noticeId) noticeTable.setRowSelectionInterval(i, i);
+                }
+                JOptionPane.showMessageDialog(this, "[" + n.title + "] 공지를 "
+                        + (pin ? "상단에 고정했습니다.\n앱 공지 목록 맨 위에 표시됩니다." : "고정 해제했습니다."));
+            } catch (Exception ex) {
+                JOptionPane.showMessageDialog(this, "고정 변경 오류: " + ex.getMessage(), "DB 오류", JOptionPane.ERROR_MESSAGE);
+            }
+        });
         btnNoticeDelete.addActionListener(e -> {
             int row = noticeTable.getSelectedRow();
             if (row < 0 || row >= noticeRows.size()) {
@@ -844,6 +882,7 @@ public class AdminDashboardFrame extends JFrame {
         });
 
         JPanel timerPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        JCheckBox chkPin = new JCheckBox("중요 공지 (상단 고정)");
         JCheckBox chkTimer = new JCheckBox("예약 발송 활성화");
         JTextField txtTime = new JTextField("08:00", 6);
         JButton btnNow = new JButton("즉시 공지 등록");
@@ -855,6 +894,7 @@ public class AdminDashboardFrame extends JFrame {
             btnReserve.setEnabled(chkTimer.isSelected());
         });
 
+        timerPanel.add(chkPin);
         timerPanel.add(chkTimer);
         timerPanel.add(new JLabel("발송 시간(HH:mm):"));
         timerPanel.add(txtTime);
@@ -870,11 +910,13 @@ public class AdminDashboardFrame extends JFrame {
 
         btnNow.addActionListener(e -> {
             try {
-                int noticeId = adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), false, null);
+                int noticeId = adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), false, null,
+                        chkPin.isSelected());
                 shuttleServer.pushNotice(noticeId);   // 접속 중인 앱에 바로 알림 (NOTICE_PUSH)
-                JOptionPane.showMessageDialog(this, "공지가 즉시 등록되었습니다.");
+                JOptionPane.showMessageDialog(this, "공지가 즉시 등록되었습니다." + (chkPin.isSelected() ? " (상단 고정)" : ""));
                 txtTitle.setText("");
                 contentArea.setText("");
+                chkPin.setSelected(false);
                 refreshNoticeTable();
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "공지 등록 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
@@ -883,7 +925,7 @@ public class AdminDashboardFrame extends JFrame {
         btnReserve.addActionListener(e -> {
             try {
                 String time = txtTime.getText().trim();
-                adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), true, time);
+                adminService.sendOrScheduleNotice(txtTitle.getText(), contentArea.getText(), true, time, chkPin.isSelected());
                 // 서버가 1분마다 확인해 그 시각이 되면 앱에 알림. 이미 지난 시각이면 다음 날 같은 시각에 발송
                 String hhmm = time.length() == 4 ? "0" + time : time;
                 boolean tomorrow = java.time.LocalTime.parse(hhmm).isBefore(java.time.LocalTime.now());
@@ -891,6 +933,7 @@ public class AdminDashboardFrame extends JFrame {
                         + " 예약 발송으로 등록되었습니다.\n(앱 연동 서버가 실행 중이어야 그 시각에 앱에 알림이 갑니다.)");
                 txtTitle.setText("");
                 contentArea.setText("");
+                chkPin.setSelected(false);
                 refreshNoticeTable();
             } catch (Exception ex) {
                 JOptionPane.showMessageDialog(this, "예약 등록 오류: " + ex.getMessage(), "오류", JOptionPane.ERROR_MESSAGE);
@@ -908,7 +951,7 @@ public class AdminDashboardFrame extends JFrame {
             for (BoardDAO.NoticeAdminRow n : noticeRows) {
                 String status = n.sent ? (n.scheduled ? "발송됨 (예약 " + n.scheduledTime + ")" : "발송됨")
                         : "예약 대기 · " + n.scheduledTime;
-                noticeTableModel.addRow(new Object[]{n.noticeId, n.title, status, n.createdAt});
+                noticeTableModel.addRow(new Object[]{n.noticeId, n.pinned ? "고정" : "", n.title, status, n.createdAt});
             }
         } catch (Exception ex) {
             noticeRows = new java.util.ArrayList<>();

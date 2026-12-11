@@ -18,6 +18,7 @@ public class BoardDAO {
         public String title;
         public String content;
         public String createdAt;   // yyyy-MM-dd HH:mm
+        public boolean pinned;     // 관리자가 상단 고정한 중요 공지
     }
 
     /** 관리자 공지 목록용 (발송 전 예약 공지 포함) */
@@ -29,6 +30,46 @@ public class BoardDAO {
         public boolean scheduled;
         public String scheduledTime;  // HH:mm (예약 공지만)
         public boolean sent;
+        public boolean pinned;
+    }
+
+    private static volatile boolean pinColumnChecked;
+
+    /**
+     * notice.is_pinned(상단 고정) 칸이 없는 예전 DB면 추가한다 (팀원 PC 등 init SQL 을 다시 실행하지 않은 경우).
+     * 프로그램이 켜진 뒤 처음 공지를 다룰 때 한 번만 확인.
+     */
+    static void ensurePinColumn() throws SQLException {
+        if (pinColumnChecked) return;
+        synchronized (BoardDAO.class) {
+            if (pinColumnChecked) return;
+            try (Connection conn = DBConnectionManager.getConnection()) {
+                boolean exists;
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT COUNT(*) FROM information_schema.COLUMNS " +
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'notice' AND COLUMN_NAME = 'is_pinned'");
+                     ResultSet rs = ps.executeQuery()) {
+                    exists = rs.next() && rs.getInt(1) > 0;
+                }
+                if (!exists) {
+                    try (Statement st = conn.createStatement()) {
+                        st.execute("ALTER TABLE notice ADD COLUMN is_pinned TINYINT(1) NOT NULL DEFAULT 0 AFTER is_sent");
+                    }
+                }
+            }
+            pinColumnChecked = true;
+        }
+    }
+
+    /** 공지 상단 고정/해제. 바꿨으면 true */
+    public boolean updateNoticePinned(int noticeId, boolean pinned) throws SQLException {
+        ensurePinColumn();
+        try (Connection conn = DBConnectionManager.getConnection();
+             PreparedStatement ps = conn.prepareStatement("UPDATE notice SET is_pinned = ? WHERE notice_id = ?")) {
+            ps.setInt(1, pinned ? 1 : 0);
+            ps.setInt(2, noticeId);
+            return ps.executeUpdate() > 0;
+        }
     }
 
     public static class PostRow {
@@ -41,10 +82,11 @@ public class BoardDAO {
         public String createdAt;   // yyyy-MM-dd HH:mm
     }
 
-    /** 발송 완료된 공지, 최신순 */
+    /** 발송 완료된 공지: 상단 고정 공지 먼저, 그다음 최신순 */
     public List<NoticeRow> selectSentNotices(int limit) throws SQLException {
-        String sql = "SELECT notice_id, title, content, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created " +
-                "FROM notice WHERE is_sent = 1 ORDER BY created_at DESC, notice_id DESC LIMIT ?";
+        ensurePinColumn();
+        String sql = "SELECT notice_id, title, content, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created, is_pinned " +
+                "FROM notice WHERE is_sent = 1 ORDER BY is_pinned DESC, created_at DESC, notice_id DESC LIMIT ?";
         List<NoticeRow> list = new ArrayList<>();
         try (Connection conn = DBConnectionManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -56,6 +98,7 @@ public class BoardDAO {
                     n.title = rs.getString("title");
                     n.content = rs.getString("content");
                     n.createdAt = rs.getString("created");
+                    n.pinned = rs.getBoolean("is_pinned");
                     list.add(n);
                 }
             }
@@ -63,11 +106,12 @@ public class BoardDAO {
         return list;
     }
 
-    /** 관리자 화면: 모든 공지 (예약 대기 포함), 최신순 */
+    /** 관리자 화면: 모든 공지 (예약 대기 포함), 상단 고정 먼저 그다음 최신순 */
     public List<NoticeAdminRow> selectAllNoticesForAdmin() throws SQLException {
+        ensurePinColumn();
         String sql = "SELECT notice_id, title, content, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created, " +
-                "       is_scheduled, DATE_FORMAT(scheduled_time, '%H:%i') AS st, is_sent " +
-                "FROM notice ORDER BY notice_id DESC";
+                "       is_scheduled, DATE_FORMAT(scheduled_time, '%H:%i') AS st, is_sent, is_pinned " +
+                "FROM notice ORDER BY is_pinned DESC, notice_id DESC";
         List<NoticeAdminRow> list = new ArrayList<>();
         try (Connection conn = DBConnectionManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -81,6 +125,7 @@ public class BoardDAO {
                 n.scheduled = rs.getBoolean("is_scheduled");
                 n.scheduledTime = rs.getString("st");
                 n.sent = rs.getBoolean("is_sent");
+                n.pinned = rs.getBoolean("is_pinned");
                 list.add(n);
             }
         }
@@ -97,7 +142,8 @@ public class BoardDAO {
     }
 
     public NoticeRow selectNotice(int noticeId) throws SQLException {
-        String sql = "SELECT notice_id, title, content, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created " +
+        ensurePinColumn();
+        String sql = "SELECT notice_id, title, content, DATE_FORMAT(created_at, '%Y-%m-%d %H:%i') AS created, is_pinned " +
                 "FROM notice WHERE notice_id = ?";
         try (Connection conn = DBConnectionManager.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -109,6 +155,7 @@ public class BoardDAO {
                 n.title = rs.getString("title");
                 n.content = rs.getString("content");
                 n.createdAt = rs.getString("created");
+                n.pinned = rs.getBoolean("is_pinned");
                 return n;
             }
         }

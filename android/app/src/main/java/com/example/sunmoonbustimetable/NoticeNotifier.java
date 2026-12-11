@@ -51,6 +51,9 @@ final class NoticeNotifier {
             if ("NOTICE_PUSH".equals(event)) {
                 show(app, data);
                 for (Listener l : listeners) l.onNotice(data);
+            } else if ("NOTICE_UPDATED".equals(event)) {
+                // 관리자가 공지 상단 고정을 바꿈: 폰 알림 없이 공지 목록만 다시 받기
+                for (Listener l : listeners) l.onNotice(data);
             } else if ("NOTICE_DELETED".equals(event)) {
                 // 관리자가 공지를 지움: 남아 있는 폰 알림을 지우고 공지 목록 다시 받기
                 NotificationManagerCompat.from(app).cancel(CHANNEL_ID, data.optInt("noticeId", 0));

@@ -217,4 +217,11 @@
     <string name="home_back_to_next_bus">다음 버스 보기</string>
     <string name="home_open_detail">눌러서 정류장별 시각 보기 ›</string>
     <string name="bus_card_on_the_way">운행 중 · %1$s 도착 예정</string>
+    <!-- 시간표 줄의 상세 버튼, 1시간 이후 운행 접기 -->
+    <string name="bus_trip_detail_button">상세 ›</string>
+    <string name="bus_trip_detail_description">이 운행 상세 보기</string>
+    <string name="bus_later_show">1시간 이후 운행 %1$d건 더 보기 ▼</string>
+    <string name="bus_later_hide">1시간 이후 운행 접기 ▲</string>
+    <!-- 관리자가 상단 고정한 공지 -->
+    <string name="notice_pinned_badge">중요 · %1$s</string>
 </resources>

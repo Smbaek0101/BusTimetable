@@ -143,6 +143,13 @@ public class NoticeEvent {
 
         title.setText(post.getTitle());
         author.setText(post.getAuthor());
+        if (post.isPinned()) {
+            // 관리자가 상단 고정한 중요 공지: 주황 배지 + 연한 노란 카드
+            author.setText(postListContainer.getContext().getString(R.string.notice_pinned_badge, post.getAuthor()));
+            author.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFFFE7B0));
+            author.setTextColor(0xFF8A5300);
+            card.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFFFFBEF));
+        }
         createdAt.setText(
                 dateFormat.format(new Date(post.getCreatedAt()))
         );
