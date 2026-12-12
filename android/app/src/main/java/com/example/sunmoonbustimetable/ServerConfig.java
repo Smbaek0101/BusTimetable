@@ -20,7 +20,8 @@ public final class ServerConfig {
     public static final String APP_VERSION = "1.0";
     public static final int CONNECT_TIMEOUT_MS = 5_000;
     public static final int RESPONSE_TIMEOUT_MS = 10_000;
-    public static final int PING_INTERVAL_MS = 30_000;
+    // 에뮬레이터 가상 네트워크(10.0.2.2)는 약 20초 동안 오가는 데이터가 없으면 연결을 몰래 끊음 → 10초마다 PING
+    public static final int PING_INTERVAL_MS = 10_000;
     public static final int RECONNECT_MAX_DELAY_SEC = 30;
 
     private static final String PREFS = "server_config";

@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets;
  * 통신 규칙(명세서 2·3장):
  *  - UTF-8, JSON 객체 1개 = 한 줄('\n' 으로 끝남)
  *  - 접속 후 10초 안에 HELLO 가 없으면 연결 종료
- *  - HELLO 이후 90초 동안 아무 메시지가 없으면 연결 종료 (앱은 30초마다 PING)
+ *  - HELLO 이후 90초 동안 아무 메시지가 없으면 연결 종료 (앱은 10초마다 PING)
  *  - 한 줄이 64KB 를 넘으면 BAD_REQUEST 후 연결 종료
  */
 public class ClientHandler implements Runnable {
